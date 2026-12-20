@@ -215,9 +215,7 @@ public class OcrExtractionService {
         double bestScore = Double.NEGATIVE_INFINITY;
         List<ExtractionResult> parsed = new ArrayList<>();
         for (String text : texts) {
-            if (log.isDebugEnabled()) {
-                log.debug("OCR candidate for {} {}: {}", documentType, side, text);
-            }
+            // Never log raw OCR text: it contains Aadhaar/PAN identity data.
             ExtractionResult candidate = parseText(text, documentType, side, confidence);
             parsed.add(candidate);
             double score = extractionScore(candidate, documentType);

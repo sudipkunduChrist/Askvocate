@@ -1,6 +1,5 @@
 package com.askvocate.backend.controller;
 
-import com.askvocate.backend.entity.DocType;
 import com.askvocate.backend.model.*;
 import com.askvocate.backend.repository.*;
 import com.askvocate.backend.service.*;
@@ -22,22 +21,20 @@ public class MyDocumentsController {
     private static final Logger log = LoggerFactory.getLogger(MyDocumentsController.class);
     private final AppSessionService sessions;
     private final UserDocumentRepository verifiedDocs;
-    private final UserDocRepository uploadedDocs;
     private final SelfieVerificationRepository selfies;
     private final DocumentVerificationService verifier;
-    private final DocumentService uploads;
     private final S3StorageService storageService;
+    private final VerificationJobService verificationJobs;
 
     public MyDocumentsController(AppSessionService sessions, UserDocumentRepository verifiedDocs,
-            UserDocRepository uploadedDocs, SelfieVerificationRepository selfies,
-            DocumentVerificationService verifier, DocumentService uploads, S3StorageService storageService) {
+            SelfieVerificationRepository selfies, DocumentVerificationService verifier,
+            S3StorageService storageService, VerificationJobService verificationJobs) {
         this.sessions = sessions;
         this.verifiedDocs = verifiedDocs;
-        this.uploadedDocs = uploadedDocs;
         this.selfies = selfies;
         this.verifier = verifier;
-        this.uploads = uploads;
         this.storageService = storageService;
+        this.verificationJobs = verificationJobs;
     }
 
     public record Item(String type, String title, String status, String note, String maskedNumber,
@@ -243,8 +240,13 @@ public class MyDocumentsController {
                 mismatchFields(doc), required(role, type), requirementGroup(type));
     }
 
-    /** Field-level mismatches surfaced to the client (cross-document or QR-vs-printed). */
+    /**
+     * Field-level mismatches surfaced to the client (cross-document or QR-vs-printed).
+     * A verified document is authoritative from its signed QR, so QR-vs-OCR differences
+     * are kept on the stored record for audit only and never presented as errors.
+     */
     private List<String> mismatchFields(UserDocument doc) {
+        if (doc.getVerificationStatus() == VerificationStatus.VERIFIED) return List.of();
         Set<String> fields = new LinkedHashSet<>();
         if (doc.getCrossDocumentMismatchFields() != null) fields.addAll(doc.getCrossDocumentMismatchFields());
         if (doc.getQrMismatchFields() != null) fields.addAll(doc.getQrMismatchFields());
@@ -253,8 +255,18 @@ public class MyDocumentsController {
     }
 
     private String qrPhotoUrl(UserDocument doc) {
-        // Only the PAN QR photo is shown in the app; the Aadhaar QR photo is not stored.
-        return doc.getDocumentType() == DocumentType.PAN ? doc.getPanQrPhotoUrl() : null;
+        // Only the PAN QR photo is shown in the app. Sign the key on read: stored
+        // pre-signed URLs expire after seven days.
+        if (doc.getDocumentType() != DocumentType.PAN) return null;
+        String publicId = doc.getPanQrPhotoPublicId();
+        if (publicId != null && !publicId.isBlank()) {
+            try {
+                return storageService.getSignedUrl(publicId);
+            } catch (Exception ignored) {
+                // Fall back to the stored URL below.
+            }
+        }
+        return doc.getPanQrPhotoUrl();
     }
 
     /** Verified Aadhaar details are displayed from the signed QR, not noisy OCR text. */
@@ -320,6 +332,44 @@ public class MyDocumentsController {
                     (System.nanoTime() - startedAt) / 1_000_000, error.getClass().getSimpleName(), error);
             throw error;
         }
+    }
+
+    public record JobResponse(String jobId, String status, String error) {}
+
+    /**
+     * Accepts an upload and returns immediately with a job id. The app polls
+     * {@link #jobStatus} until the status is DONE or FAILED. Re-sending the same
+     * image (or the same {@code Idempotency-Key}) returns the original job.
+     */
+    @PostMapping(value = "/{type}/async", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<JobResponse> uploadAsync(
+            @RequestHeader("Authorization") String authorization,
+            @PathVariable String type,
+            @RequestPart("front") MultipartFile front,
+            @RequestPart(value = "back", required = false) MultipartFile back,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        var account = sessions.requireAccount(authorization);
+        allow(account, type);
+        if ("SELFIE".equals(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use live selfie capture");
+        }
+        checkImage(front);
+        if (back != null) checkImage(back);
+        log.info("Async document upload accepted: role={}, type={}, frontBytes={}, backBytes={}",
+                account.role(), type, front.getSize(), back == null ? 0 : back.getSize());
+        VerificationJob job = verificationJobs.submit(account.userId(), DocumentType.valueOf(type),
+                front, back, idempotencyKey);
+        return ResponseEntity.accepted().body(new JobResponse(job.getId(), job.getStatus(), job.getError()));
+    }
+
+    @GetMapping("/jobs/{jobId}")
+    public JobResponse jobStatus(@RequestHeader("Authorization") String authorization,
+            @PathVariable String jobId) {
+        var account = sessions.requireAccount(authorization);
+        VerificationJob job = verificationJobs.get(account.userId(), jobId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Verification job not found."));
+        return new JobResponse(job.getId(), job.getStatus(), job.getError());
     }
 
     private void checkImage(MultipartFile file) {

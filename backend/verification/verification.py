@@ -13,6 +13,8 @@ from pathlib import Path
 import base64
 import os
 import re
+import threading
+import time
 import unicodedata
 import zlib
 
@@ -47,6 +49,11 @@ MAX_BRIGHTNESS = 220.0
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_QR_BYTES = 128 * 1024
 TESSDATA = ROOT / "tessdata"
+# Downscale before OCR: a 12 MP phone photo adds no accuracy over ~2200 px but
+# costs several times the memory and CPU.
+MAX_OCR_DIMENSION = 2200
+# Total time budget for optional extra OCR passes on one image.
+OCR_PASS_BUDGET_SECONDS = 25.0
 
 
 def _card_crop(image):
@@ -126,6 +133,7 @@ def local_ocr(image_bytes: bytes, side: str = "") -> dict:
     os.environ["TESSDATA_PREFIX"] = str(TESSDATA)
     priority_texts = []
     name_candidate = ""
+    deadline = time.monotonic() + OCR_PASS_BUDGET_SECONDS
     try:
         candidates = [(rgb, "--psm 6",
                        pytesseract.image_to_string(rgb, lang="eng", config="--psm 6", timeout=8))]
@@ -145,6 +153,8 @@ def local_ocr(image_bytes: bytes, side: str = "") -> dict:
                        else ("--psm 6", "--psm 4", "--psm 11") if side in ("back", "pan")
                        else ("--psm 6", "--psm 11"))
             for config in configs:
+                if time.monotonic() > deadline:
+                    break
                 try:
                     candidates.append((enhanced, config,
                                        pytesseract.image_to_string(enhanced, lang="eng",
@@ -220,6 +230,8 @@ def local_ocr(image_bytes: bytes, side: str = "") -> dict:
             # letting repeated letterhead dominate the full-page OCR candidate.
             region_height, region_width = enhanced.shape[:2]
             for top, bottom in ((0.02, 0.30), (0.55, 0.98)):
+                if time.monotonic() > deadline:
+                    break
                 y1, y2 = int(region_height * top), int(region_height * bottom)
                 x1, x2 = int(region_width * 0.03), int(region_width * 0.97)
                 region = enhanced[y1:y2, x1:x2]
@@ -252,6 +264,8 @@ def local_ocr(image_bytes: bytes, side: str = "") -> dict:
             if enhanced.shape[1] < 2400:
                 extras.append(cv2.resize(enhanced, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
             for extra in extras:
+                if time.monotonic() > deadline:
+                    break
                 try:
                     candidates.append((extra, "--psm 6",
                                        pytesseract.image_to_string(extra, lang="eng",
@@ -266,6 +280,8 @@ def local_ocr(image_bytes: bytes, side: str = "") -> dict:
             if enhanced.shape[1] < 2400:
                 extras.append(cv2.resize(enhanced, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC))
             for extra in extras:
+                if time.monotonic() > deadline:
+                    break
                 try:
                     candidates.append((extra, "--psm 6",
                                        pytesseract.image_to_string(extra, lang="eng",
@@ -627,7 +643,15 @@ def _image(raw: bytes) -> np.ndarray:
     image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise VerificationError("Image could not be decoded.")
-    return image
+    return _downscale(image)
+
+
+def _downscale(image: np.ndarray, limit: int = MAX_OCR_DIMENSION) -> np.ndarray:
+    longest = max(image.shape[:2])
+    if longest <= limit:
+        return image
+    scale = limit / float(longest)
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
 
 def read_bar_code(image_bytes: bytes) -> dict:
@@ -756,6 +780,32 @@ def _parse_legacy_qr(payload: bytes):
     return reference, name, dob, gender, photo, address_parts, pincode
 
 
+_CERT_LOCK = threading.Lock()
+_CERT_CACHE: dict[Path, x509.Certificate] = {}
+
+
+def _certificate(path: Path) -> x509.Certificate:
+    """Parse a UIDAI certificate once per worker process."""
+    with _CERT_LOCK:
+        cached = _CERT_CACHE.get(path)
+    if cached is not None:
+        return cached
+    certificate = x509.load_pem_x509_certificate(path.read_bytes())
+    with _CERT_LOCK:
+        _CERT_CACHE[path] = certificate
+    return certificate
+
+
+def warmup() -> None:
+    """Preload cheap, reusable state at worker startup."""
+    for path in CERTIFICATES:
+        if path.is_file():
+            try:
+                _certificate(path)
+            except Exception:
+                pass
+
+
 def verify_qr_payload(decimal_text: str, certificates: tuple[Path, ...] = CERTIFICATES) -> SignedQr:
     payload = _decompress(decimal_text)
     if len(payload) < 300:
@@ -765,7 +815,7 @@ def verify_qr_payload(decimal_text: str, certificates: tuple[Path, ...] = CERTIF
     for path in certificates:
         if not path.is_file():
             continue
-        certificate = x509.load_pem_x509_certificate(path.read_bytes())
+        certificate = _certificate(path)
         if "UNIQUE IDENTIFICATION AUTHORITY OF INDIA" not in certificate.subject.rfc4514_string().upper():
             continue
         try:
@@ -1106,7 +1156,15 @@ def _date(value: str) -> str:
     return ""
 
 
+_PRINTED_IDENTITY_FIELDS = ("name", "dob", "yearOfBirth", "gender", "pincode", "address")
+
+
 def compare_printed_with_qr(printed: dict[str, str], qr: dict[str, str], masked_number: str) -> list[str]:
+    # A QR-only upload (e-Aadhaar / secure QR photo) has no printed identity fields
+    # for OCR to read. With nothing printed to compare, every field would look like
+    # a mismatch; report no differences instead of flagging the whole card.
+    if not any((printed.get(key) or "").strip() for key in _PRINTED_IDENTITY_FIELDS):
+        return []
     mismatches = []
     if _normal(printed.get("name", "")) != _normal(qr["name"]):
         mismatches.append("name")
@@ -1130,15 +1188,21 @@ def compare_printed_with_qr(printed: dict[str, str], qr: dict[str, str], masked_
     useful = {word for word in qr_tokens if len(word) > 2 and not word.isdigit()}
     if not useful or len(printed_tokens & useful) / len(useful) < 0.7:
         mismatches.append("address")
-    if not masked_number.endswith(qr["aadhaarLast4"]):
+    # Only flag the number when OCR actually read a printed last-4 to compare.
+    if masked_number and not masked_number.endswith(qr["aadhaarLast4"]):
         mismatches.append("aadhaarNumber")
     return mismatches
 
 
-def _qr_photo(qr: SignedQr) -> np.ndarray:
-    with Image.open(BytesIO(qr.photo)) as image:
+def _reference_image(photo: bytes) -> np.ndarray:
+    """Decode the signed-QR photograph (JPEG or JPEG2000) with PIL."""
+    with Image.open(BytesIO(photo)) as image:
         rgb = np.asarray(image.convert("RGB"))
     return _face_size(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+
+
+def _qr_photo(qr: SignedQr) -> np.ndarray:
+    return _reference_image(qr.photo)
 
 
 def _face_size(image: np.ndarray) -> np.ndarray:
@@ -1222,15 +1286,41 @@ def _pad_live_probability(net, image: np.ndarray, face: np.ndarray) -> float:
     return float(probabilities[1])
 
 
+_MODEL_LOCK = threading.Lock()
+_MODELS = None
+
+
+def _models():
+    """Load the three face models once per worker process."""
+    global _MODELS
+    if _MODELS is not None:
+        return _MODELS
+    with _MODEL_LOCK:
+        if _MODELS is None:
+            detector = cv2.FaceDetectorYN.create(str(YUNET_MODEL), "", (320, 320), 0.6, 0.3, 5000)
+            recognizer = cv2.FaceRecognizerSF.create(str(SFACE_MODEL), "")
+            pad_net = cv2.dnn.readNetFromONNX(str(PAD_MODEL))
+            _MODELS = (detector, recognizer, pad_net)
+    return _MODELS
+
+
 def match_live_selfie(qr: SignedQr, frames: list[bytes], expected_turn: str) -> dict:
+    return _match_live_selfie(qr.photo, frames, expected_turn)
+
+
+def match_live_selfie_photo(photo: bytes, frames: list[bytes], expected_turn: str) -> dict:
+    """Match against an extracted QR photograph, so the card need not be re-scanned."""
+    return _match_live_selfie(photo, frames, expected_turn)
+
+
+def _match_live_selfie(reference_photo: bytes, frames: list[bytes], expected_turn: str) -> dict:
     if len(frames) != 3 or expected_turn not in ("left", "right"):
         raise VerificationError("A three-frame center, turn, center capture is required.")
     if not YUNET_MODEL.is_file() or not SFACE_MODEL.is_file():
         raise VerificationError("Free local face models are not installed.")
     if not PAD_MODEL.is_file():
         raise VerificationError("Liveness model is not installed.")
-    detector = cv2.FaceDetectorYN.create(str(YUNET_MODEL), "", (320, 320), 0.6, 0.3, 5000)
-    recognizer = cv2.FaceRecognizerSF.create(str(SFACE_MODEL), "")
+    detector, recognizer, pad_net = _models()
     images = [_face_size(_image(frame)) for frame in frames]
     for image in images:
         reason = _quality_reason(image)
@@ -1246,12 +1336,11 @@ def match_live_selfie(qr: SignedQr, frames: list[bytes], expected_turn: str) -> 
     # Saved front-camera JPEGs are not mirrored; a user turn to their left moves the nose right in image coordinates.
     direction_ok = turn >= 0.12 if expected_turn == "left" else turn <= -0.12
     centered = abs(yaw[0] - yaw[2]) <= 0.13 and abs(yaw[0]) <= 0.18 and abs(yaw[2]) <= 0.18
-    pad_net = cv2.dnn.readNetFromONNX(str(PAD_MODEL))
     pad_scores = [_pad_live_probability(pad_net, image, face) for image, face in zip(images, faces)]
     pad_score = min(pad_scores)
     pad_passed = pad_score >= PAD_THRESHOLD
     liveness_passed = bool(direction_ok and centered and pad_passed)
-    qr_photo = _qr_photo(qr)
+    qr_photo = _reference_image(reference_photo)
     try:
         reference_face = _single_face(qr_photo, detector)
     except VerificationError as exc:

@@ -259,9 +259,10 @@ class VerificationGuardTest {
         assertNotNull(stored.get().getQrText());
         assertTrue(stored.get().getQrText().contains("\"name\":\"Test Lawyer\""));
         assertEquals("V2", stored.get().getQrData().getVersion());
-        // The QR photo itself is no longer stored; only the signed data is kept.
-        assertNull(stored.get().getQrData().getPhotoPublicId());
-        assertNull(stored.get().getQrData().getPhotoUrl());
+        // The QR photo is stored once and reused for live selfie matching.
+        assertEquals("qr-photo-id", stored.get().getQrData().getPhotoPublicId());
+        assertEquals("https://res.storageService.com/test/qr.jpg",
+                stored.get().getQrData().getPhotoUrl());
         assertEquals("back", stored.get().getQrImageSide());
         assertFalse(stored.get().getQrPrintedMismatch());
         assertTrue(stored.get().getAutoApproved());

@@ -108,7 +108,7 @@ obtain a single-use three-minute `challengeId` and random `expectedTurn`. The An
 lawyer profile has a **Verify live selfie** button that captures center, turned, and
 returned frames directly from its front camera. For API testing, submit those frames
 as multipart fields to `POST /api/documents/selfie/verify?userId=...` with `challengeId`.
-The attempt is stored in `selfie_verifications` using the existing `DocType.SELFIE`.
+The attempt is stored in `selfie_verifications`.
 The selfie step re-reads the signed Aadhaar QR from the stored Aadhaar images and compares
 its embedded photo to the live capture; an Aadhaar without a readable signed QR cannot pass
 selfie matching. Live capture is hardened with local quality gates (brightness, blur, face
@@ -193,9 +193,11 @@ Bar/COP/Degree/AIBE uploads are OCR-extracted and queued for manual review.
 `PAN_QR_UNREADABLE`, `PAN_MISMATCH`, `PAN_DUPLICATE`, `PAN_WAITING_AADHAAR`,
 `BAR_*`, `DEGREE_*`, `AIBE_*`) so the app can show the right label and retry actions.
 
-The older `/api/documents` upload, verification, listing, download URL, and deletion
-routes also require an app token belonging to the requested user. Selfie challenge
-and verification accept that token as well.
+The legacy `/api/documents/upload`, per-user listing, signed-URL, and deletion routes
+have been removed; document uploads now go through `/api/my-documents`. Existing legacy
+rows in the shared `documents` collection are consolidated into the current schema on
+startup. `/api/documents/verify*` and `/api/documents/selfie/*` remain and require an
+app token belonging to the requested user.
 
 ---
 

@@ -5,9 +5,13 @@
 # Gradle and Kotlin caches
 .gradle/
 **/.gradle/
+.gradle-user-home/
 .kotlin/
 **/.kotlin/
 .freebuff/
+
+# Local tooling artifacts
+.artifacts/
 
 # IDE and local machine files
 .idea/

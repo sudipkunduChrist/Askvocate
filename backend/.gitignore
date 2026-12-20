@@ -41,6 +41,9 @@ build/
 application-*.properties
 !application.properties
 
+### Unused serverless/Lambda build output ###
+.aws-sam/
+
 ### Logs ###
 *.log
 logs/

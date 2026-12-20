@@ -88,11 +88,10 @@
 			<version>5.1.0</version>
 		</dependency>
 
-		<!-- ✅ AWS SDK v2: S3 object storage -->
+		<!-- Operational endpoints: health, metrics -->
 		<dependency>
-			<groupId>software.amazon.awssdk</groupId>
-			<artifactId>s3</artifactId>
-			<version>2.25.16</version>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
 		</dependency>
 
 		<!-- ✅ Test -->

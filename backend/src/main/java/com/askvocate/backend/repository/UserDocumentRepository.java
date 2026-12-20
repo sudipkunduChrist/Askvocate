@@ -2,9 +2,12 @@ package com.askvocate.backend.repository;
 
 import com.askvocate.backend.model.DocumentType;
 import com.askvocate.backend.model.UserDocument;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,9 +32,13 @@ public interface UserDocumentRepository extends MongoRepository<UserDocument, St
     Optional<UserDocument> findByPanNumberHash(String panNumberHash);
     Optional<UserDocument> findByEnrollmentNumberHash(String enrollmentNumberHash);
 
-    /** List documents that are waiting for manual review. */
-    List<UserDocument> findByRequiresManualReviewTrue();
+    /** Page through documents that are waiting for manual review. */
+    Page<UserDocument> findByRequiresManualReviewTrue(Pageable pageable);
 
-    /** List manual-review documents of one type. */
-    List<UserDocument> findByRequiresManualReviewTrueAndDocumentType(DocumentType documentType);
+    /** Page through manual-review documents of one type. */
+    Page<UserDocument> findByRequiresManualReviewTrueAndDocumentType(DocumentType documentType,
+                                                                     Pageable pageable);
+
+    /** Batch lookup used by the review queue to avoid one Aadhaar query per row. */
+    List<UserDocument> findByUserIdInAndDocumentType(Collection<String> userIds, DocumentType documentType);
 }

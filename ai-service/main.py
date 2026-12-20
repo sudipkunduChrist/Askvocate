@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from functools import lru_cache
 import logging
+import os
+import threading
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +18,53 @@ from src.recommender import CASES_FILE, LAWYERS_FILE, RecommendationEngine
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Askvocate AI Matching API", version="1.1.0")
+_ENGINE_LOCK = threading.Lock()
+_ENGINE_READY = threading.Event()
+
+
+@lru_cache(maxsize=1)
+def _create_engine() -> RecommendationEngine:
+    return RecommendationEngine()
+
+
+def get_engine() -> RecommendationEngine:
+    """Build the engine once. The lock prevents two requests from loading the
+    ~470 MB embedding model at the same time."""
+    with _ENGINE_LOCK:
+        engine = _create_engine()
+    _ENGINE_READY.set()
+    return engine
+
+
+def _warmup_enabled() -> bool:
+    value = os.getenv("AI_WARMUP_ON_START", "true").strip().lower()
+    return value not in {"0", "false", "no", "off"}
+
+
+def _warm_up() -> None:
+    try:
+        logger.info("Preloading the recommendation engine. "
+                    "The first run may download the embedding model once.")
+        get_engine()
+        logger.info("Recommendation engine is ready.")
+    except Exception:
+        logger.exception("AI warm-up failed; the first matching request will retry.")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Warm up in the background so the HTTP server starts immediately and the
+    # health endpoint is available while the model loads.
+    if _warmup_enabled():
+        threading.Thread(target=_warm_up, name="ai-warmup", daemon=True).start()
+    yield
+
+
+app = FastAPI(
+    title="Askvocate AI Matching API",
+    version="1.1.0",
+    lifespan=lifespan,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -38,17 +87,13 @@ class LegalAssistantRequest(BaseModel):
     messages: list[AssistantMessage] = Field(min_length=1, max_length=20)
 
 
-@lru_cache(maxsize=1)
-def get_engine() -> RecommendationEngine:
-    return RecommendationEngine()
-
-
 @app.get("/health")
 def health() -> dict:
     missing = [str(path) for path in (CASES_FILE, LAWYERS_FILE) if not path.exists()]
     return {
         "status": "degraded" if missing else "ready",
         "missing_files": missing,
+        "model_ready": _ENGINE_READY.is_set(),
         "llm_providers": provider_configuration(),
         "legal_assistant": assistant_provider_configuration(),
     }

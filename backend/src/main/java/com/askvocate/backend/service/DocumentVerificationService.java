@@ -60,6 +60,10 @@ public class DocumentVerificationService {
     @Autowired(required = false)
     private AdvocateVerificationApiClient advocateVerificationApiClient;
 
+    /** Admission control; the no-op default keeps direct unit-test construction working. */
+    @Autowired(required = false)
+    private VerificationRateLimiter rateLimiter = VerificationRateLimiter.unlimited();
+
     public record GoldenIdentity(String name, String dob, String fatherName, String gender, String source) {}
 
     public void setAdvocateVerificationApiClient(AdvocateVerificationApiClient advocateVerificationApiClient) {
@@ -67,64 +71,54 @@ public class DocumentVerificationService {
     }
 
     public Optional<GoldenIdentity> findGoldenIdentity(String userId) {
-        try {
-            Optional<UserDocument> aadhaarOpt = documentRepository.findByUserIdAndDocumentType(userId, DocumentType.AADHAAR);
-            if (aadhaarOpt != null && aadhaarOpt.isPresent()) {
-                UserDocument aadhaar = aadhaarOpt.get();
-                if (aadhaar.getVerificationStatus() == VerificationStatus.VERIFIED) {
-                    if (aadhaar.getQrData() != null && aadhaar.getQrData().getName() != null) {
-                        QrData qr = aadhaar.getQrData();
-                        return Optional.of(new GoldenIdentity(qr.getName(), qr.getDob(), null, qr.getGender(), "AADHAAR"));
-                    }
-                    if (aadhaar.getExtractedData() != null && aadhaar.getExtractedData().get("name") != null) {
-                        Map<String, String> data = aadhaar.getExtractedData();
-                        return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"), null, data.get("gender"), "AADHAAR"));
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
+        // Direct lookups first (cheap and index-backed), then the full list as a
+        // fallback for records that predate the current shape.
+        Optional<UserDocument> aadhaar =
+                documentRepository.findByUserIdAndDocumentType(userId, DocumentType.AADHAAR);
+        if (aadhaar.isPresent()) {
+            Optional<GoldenIdentity> fromAadhaar = findGoldenIdentity(List.of(aadhaar.get()));
+            if (fromAadhaar.isPresent()) return fromAadhaar;
+        }
+        Optional<UserDocument> pan =
+                documentRepository.findByUserIdAndDocumentType(userId, DocumentType.PAN);
+        if (pan.isPresent()) {
+            Optional<GoldenIdentity> fromPan = findGoldenIdentity(List.of(pan.get()));
+            if (fromPan.isPresent()) return fromPan;
+        }
+        return findGoldenIdentity(documentRepository.findByUserId(userId));
+    }
 
-        try {
-            Optional<UserDocument> panOpt = documentRepository.findByUserIdAndDocumentType(userId, DocumentType.PAN);
-            if (panOpt != null && panOpt.isPresent()) {
-                UserDocument pan = panOpt.get();
-                if (pan.getVerificationStatus() == VerificationStatus.VERIFIED) {
-                    Map<String, String> data = pan.getPanQrData() != null && !pan.getPanQrData().isEmpty()
-                            ? pan.getPanQrData() : pan.getExtractedData();
-                    if (data != null && data.get("name") != null && !data.get("name").isBlank()) {
-                        return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"), data.get("fatherName"), null, "PAN"));
-                    }
-                }
+    /**
+     * Golden-identity lookup over an already-loaded document list. Aadhaar is the
+     * primary anchor; PAN is the fallback. Callers inside a verification request
+     * pass the list they loaded once, avoiding repeated database round trips.
+     */
+    public Optional<GoldenIdentity> findGoldenIdentity(List<UserDocument> documents) {
+        if (documents == null || documents.isEmpty()) return Optional.empty();
+        for (UserDocument doc : documents) {
+            if (doc.getDocumentType() != DocumentType.AADHAAR
+                    || doc.getVerificationStatus() != VerificationStatus.VERIFIED) continue;
+            if (doc.getQrData() != null && doc.getQrData().getName() != null) {
+                QrData qr = doc.getQrData();
+                return Optional.of(new GoldenIdentity(qr.getName(), qr.getDob(), null,
+                        qr.getGender(), "AADHAAR"));
             }
-        } catch (Throwable ignored) {}
-
-        try {
-            List<UserDocument> allDocs = documentRepository.findByUserId(userId);
-            if (allDocs != null) {
-                for (UserDocument doc : allDocs) {
-                    if (doc.getDocumentType() == DocumentType.AADHAAR && doc.getVerificationStatus() == VerificationStatus.VERIFIED) {
-                        if (doc.getQrData() != null && doc.getQrData().getName() != null) {
-                            QrData qr = doc.getQrData();
-                            return Optional.of(new GoldenIdentity(qr.getName(), qr.getDob(), null, qr.getGender(), "AADHAAR"));
-                        }
-                        if (doc.getExtractedData() != null && doc.getExtractedData().get("name") != null) {
-                            Map<String, String> data = doc.getExtractedData();
-                            return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"), null, data.get("gender"), "AADHAAR"));
-                        }
-                    }
-                }
-                for (UserDocument doc : allDocs) {
-                    if (doc.getDocumentType() == DocumentType.PAN && doc.getVerificationStatus() == VerificationStatus.VERIFIED) {
-                        Map<String, String> data = doc.getPanQrData() != null && !doc.getPanQrData().isEmpty()
-                                ? doc.getPanQrData() : doc.getExtractedData();
-                        if (data != null && data.get("name") != null && !data.get("name").isBlank()) {
-                            return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"), data.get("fatherName"), null, "PAN"));
-                        }
-                    }
-                }
+            if (doc.getExtractedData() != null && doc.getExtractedData().get("name") != null) {
+                Map<String, String> data = doc.getExtractedData();
+                return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"), null,
+                        data.get("gender"), "AADHAAR"));
             }
-        } catch (Throwable ignored) {}
-
+        }
+        for (UserDocument doc : documents) {
+            if (doc.getDocumentType() != DocumentType.PAN
+                    || doc.getVerificationStatus() != VerificationStatus.VERIFIED) continue;
+            Map<String, String> data = doc.getPanQrData() != null && !doc.getPanQrData().isEmpty()
+                    ? doc.getPanQrData() : doc.getExtractedData();
+            if (data != null && data.get("name") != null && !data.get("name").isBlank()) {
+                return Optional.of(new GoldenIdentity(data.get("name"), data.get("dob"),
+                        data.get("fatherName"), null, "PAN"));
+            }
+        }
         return Optional.empty();
     }
 
@@ -168,6 +162,21 @@ public class DocumentVerificationService {
                                                         DocumentType documentType,
                                                         MultipartFile frontImage,
                                                         MultipartFile backImage) {
+        if (userId == null || userId.isBlank()) {
+            return verifyDocumentInternal(userId, documentType, frontImage, backImage);
+        }
+        VerificationRateLimiter.Permit permit = rateLimiter.acquire(userId, "document verification");
+        try {
+            return verifyDocumentInternal(userId, documentType, frontImage, backImage);
+        } finally {
+            rateLimiter.release(permit);
+        }
+    }
+
+    private DocumentVerificationResponse verifyDocumentInternal(String userId,
+                                                        DocumentType documentType,
+                                                        MultipartFile frontImage,
+                                                        MultipartFile backImage) {
         // 1. Validate inputs
         validateRequest(userId, documentType, frontImage, backImage);
         try {
@@ -178,6 +187,9 @@ public class DocumentVerificationService {
             throw new DocumentVerificationException(compressionError.getMessage(), compressionError, safeFileName(frontImage));
         }
         rejectCompletedLawyerVerification(userId);
+        // Load the account's documents once and reuse them for the golden-identity
+        // lookup and the profile checklist instead of re-querying per step.
+        List<UserDocument> userDocuments = documentRepository.findByUserId(userId);
 
         String folder = "documents/" + documentType.name();
         List<StorageRef> storageRefs = new ArrayList<>();
@@ -311,7 +323,12 @@ public class DocumentVerificationService {
         boolean isBarDocument = documentType == DocumentType.BAR_COUNCIL_ID
                 || documentType == DocumentType.BAR_CERTIFICATE
                 || documentType == DocumentType.CERTIFICATE_OF_PRACTICE;
-        Optional<GoldenIdentity> goldenIdentityOpt = findGoldenIdentity(userId);
+        Optional<GoldenIdentity> goldenIdentityOpt = findGoldenIdentity(userDocuments);
+        if (goldenIdentityOpt.isEmpty() && userDocuments.isEmpty()) {
+            // The list query returned nothing (for example a legacy record or a
+            // test double); fall back to the indexed per-type lookups.
+            goldenIdentityOpt = findGoldenIdentity(userId);
+        }
         boolean identityVerified = goldenIdentityOpt.isPresent();
         boolean certificateDocument = documentType == DocumentType.DEGREE_CERTIFICATE
                 || documentType == DocumentType.BAR_CERTIFICATE
@@ -373,6 +390,12 @@ public class DocumentVerificationService {
                 }
             }
         }
+        // Fail closed: when the external check is configured, an unavailable or
+        // inactive answer must never auto-approve a certificate.
+        boolean externalBarRejected = isBarDocument
+                && advocateVerificationApiClient != null
+                && advocateVerificationApiClient.canVerify()
+                && (externalBarCheck == null || !externalBarCheck.verified());
 
         // Determine verification status:
         // CASE 0: Degree policy rejected the certificate outright.
@@ -383,7 +406,8 @@ public class DocumentVerificationService {
                 status = VerificationStatus.REJECTED;
             } else if (identityVerified) {
                 if (isBarDocument) {
-                    if (ocrSuccess && enrollmentNumber != null && !duplicateEnrollment && !certificateNameMismatch) {
+                    if (ocrSuccess && enrollmentNumber != null && !duplicateEnrollment
+                            && !certificateNameMismatch && !externalBarRejected) {
                         status = VerificationStatus.VERIFIED;
                     } else {
                         status = VerificationStatus.PENDING;
@@ -444,6 +468,9 @@ public class DocumentVerificationService {
                 } else if (duplicateEnrollment) {
                     pendingReason = "BAR_DUPLICATE";
                     requiresManualReview = true;
+                } else if (externalBarRejected) {
+                    pendingReason = "BAR_INACTIVE";
+                    requiresManualReview = true;
                 } else if (!identityVerified) {
                     pendingReason = "AWAITING_IDENTITY";
                     requiresManualReview = false;
@@ -477,6 +504,8 @@ public class DocumentVerificationService {
                             "We could read this certificate but not the holder's name. Sent for manual review.";
                     case "BAR_DUPLICATE" ->
                             "This Bar Council enrollment number is already registered to another account. Manual review is in progress.";
+                    case "BAR_INACTIVE" ->
+                            "Bar Council records could not confirm an active enrollment. Sent for manual review.";
                     case "BAR_MISMATCH", "DEGREE_MISMATCH", "AIBE_MISMATCH" ->
                             "The content on '" + documentTypeLabel(documentType) + "' does not match your verified profile. Sent for manual review.";
                     default -> "'" + documentTypeLabel(documentType) + "' is blurry or unclear. Sent for manual review.";
@@ -630,8 +659,8 @@ public class DocumentVerificationService {
             userDocument.setIsQrVerified(qrVerified);
             userDocument.setQrImageSide(qrScan == null ? null : qrScan.side());
             userDocument.setQrDecodedData(qrDecodedData(qrData));
-            // The signed QR remains the authority; keep the verification flag false but
-            // retain the field list so the app can explain what differed on the card.
+            // The signed QR remains the authority; keep the verification flag false and
+            // retain the field list for audit. The client API hides it on verified docs.
             userDocument.setQrPrintedMismatch(false);
             userDocument.setQrMismatchFields(qrScan != null && !qrScan.mismatchFields().isEmpty()
                     ? qrScan.mismatchFields() : null);
@@ -726,7 +755,7 @@ public class DocumentVerificationService {
                 documentType, status, saved.getOcrConfidence());
 
         // 7. Update Lawyer Profile credentials and verification status if applicable
-        LawyerUpdateResult lawyerUpdate = applyDocumentVerificationToLawyer(userId, saved);
+        LawyerUpdateResult lawyerUpdate = applyDocumentVerificationToLawyer(userId, saved, userDocuments);
 
         DocumentVerificationResponse response = toResponse(saved, lawyerUpdate);
         if (status == VerificationStatus.VERIFIED && documentType == DocumentType.AADHAAR) {
@@ -773,19 +802,25 @@ public class DocumentVerificationService {
                 ? request.getAdvocateName()
                 : identityVerified ? goldenOpt.get().name() : lawyerProfileName(userId);
 
-        AdvocateVerificationApiClient.AdvocateVerificationResult apiResult = advocateVerificationApiClient != null
+        // A missing client means the external service is not wired at all. Treat
+        // this as "format check only": never claim an API verification.
+        boolean externalChecked = advocateVerificationApiClient != null;
+        AdvocateVerificationApiClient.AdvocateVerificationResult apiResult = externalChecked
                 ? advocateVerificationApiClient.verifyAdvocate(rawNumber, candidateName)
-                : AdvocateVerificationApiClient.AdvocateVerificationResult.active(
-                        validationResult.normalizedNumber(), candidateName, validationResult.stateCouncil(), "01/01/" + validationResult.enrollmentYear());
+                : new AdvocateVerificationApiClient.AdvocateVerificationResult(
+                        false, validationResult.normalizedNumber(), candidateName,
+                        validationResult.stateCouncil(), "UNKNOWN", null,
+                        "External Bar Council check is not configured.");
 
         fields.put("licenseStatus", apiResult.licenseStatus());
-        fields.put("apiVerified", String.valueOf(apiResult.verified()));
+        fields.put("apiVerified", String.valueOf(externalChecked && apiResult.verified()));
         if (apiResult.enrollmentDate() != null) {
             fields.put("enrollmentDate", apiResult.enrollmentDate());
         }
 
-        boolean nameMatches = candidateName != null && apiResult.advocateName() != null
-                && barCouncilValidationService.isNameMatching(apiResult.advocateName(), candidateName);
+        boolean nameMatches = !externalChecked
+                || (candidateName != null && apiResult.advocateName() != null
+                    && barCouncilValidationService.isNameMatching(apiResult.advocateName(), candidateName));
 
         String enrollmentHash = hashEnrollment(validationResult.normalizedNumber());
         Optional<UserDocument> duplicate = enrollmentHash == null ? Optional.empty()
@@ -802,7 +837,7 @@ public class DocumentVerificationService {
             pendingReason = "BAR_DUPLICATE";
             requiresManualReview = true;
             manualReviewReason = "This Bar Council enrollment number is already registered to another account.";
-        } else if (!apiResult.verified()) {
+        } else if (externalChecked && !apiResult.verified()) {
             status = VerificationStatus.PENDING;
             pendingReason = "BAR_INACTIVE";
             requiresManualReview = true;
@@ -999,6 +1034,11 @@ public class DocumentVerificationService {
     ) {}
 
     private LawyerUpdateResult applyDocumentVerificationToLawyer(String userId, UserDocument doc) {
+        return applyDocumentVerificationToLawyer(userId, doc, documentRepository.findByUserId(userId));
+    }
+
+    private LawyerUpdateResult applyDocumentVerificationToLawyer(String userId, UserDocument doc,
+            List<UserDocument> existingDocuments) {
         Optional<LawyerExperiencedProfile> expOpt = findExperiencedLawyer(userId);
         Optional<LawyerFresherProfile> fresherOpt = findFresherLawyer(userId);
 
@@ -1009,11 +1049,12 @@ public class DocumentVerificationService {
         String extractedName = doc.getExtractedData() != null ? doc.getExtractedData().get("name") : null;
         String enrollmentNum = doc.getExtractedData() != null ? doc.getExtractedData().get("enrollmentNumber") : null;
 
-        // Fetch all verified documents for this user to check cross-verification requirements
-        List<UserDocument> allDocs = new ArrayList<>(documentRepository.findByUserId(userId));
-        if (allDocs.stream().noneMatch(d -> Objects.equals(d.getId(), doc.getId()))) {
-            allDocs.add(doc);
-        }
+        // Reuse the caller's document list; replace the just-saved record so the
+        // checklist reflects its new status.
+        List<UserDocument> allDocs = new ArrayList<>(existingDocuments == null
+                ? List.of() : existingDocuments);
+        allDocs.removeIf(existing -> Objects.equals(existing.getId(), doc.getId()));
+        allDocs.add(doc);
 
         boolean experienced = expOpt.isPresent();
         VerificationChecklist checklist = checklist(userId, allDocs, experienced);
@@ -1248,7 +1289,13 @@ public class DocumentVerificationService {
         boolean degree = isVerifiedType(documents, DocumentType.DEGREE_CERTIFICATE);
         boolean aadhaar = documents.stream().anyMatch(this::isVerifiedAadhaar);
         boolean pan = isVerifiedType(documents, DocumentType.PAN);
-        boolean selfie = documents.stream().anyMatch(d -> hasVerifiedSelfie(userId, d));
+        // Selfies can only belong to the verified Aadhaar record. Check that one
+        // record instead of issuing a query for every document on the account.
+        boolean selfie = documents.stream()
+                .filter(this::isVerifiedAadhaar)
+                .findFirst()
+                .map(d -> hasVerifiedSelfie(userId, d))
+                .orElse(false);
         int required = experienced ? 6 : 5;
         int verified = (bar ? 1 : 0) + (aadhaar ? 1 : 0) + (pan ? 1 : 0) + (selfie ? 1 : 0)
                 + (experienced ? (cop ? 1 : 0) + (aibe ? 1 : 0) : (degree ? 1 : 0));
@@ -1994,6 +2041,19 @@ public class DocumentVerificationService {
             data.setVersion(qr.version());
             data.setRawText(qr.rawText());
             data.setScannedAt(Instant.now());
+            // Store the signed QR photo once. Selfie matching re-uses it instead of
+            // downloading and re-verifying the card on every attempt.
+            if (qr.photoBase64() != null && !qr.photoBase64().isBlank()) {
+                try {
+                    byte[] photoBytes = Base64.getDecoder().decode(qr.photoBase64());
+                    StorageRef photoRef = storageService.uploadBytes(photoBytes, "documents/AADHAAR", "qr");
+                    data.setPhotoUrl(photoRef.getSecureUrl());
+                    data.setPhotoPublicId(photoRef.getPublicId());
+                } catch (Exception photoError) {
+                    log.warn("Could not store Aadhaar QR photo: {}",
+                            photoError.getClass().getSimpleName());
+                }
+            }
             boolean mismatch = Boolean.TRUE.equals(qr.printedMismatch()) || !mismatches.isEmpty();
             return new AadhaarQrScan(data, true, mismatch, mismatches, side, qr.reason());
         } catch (Exception error) {

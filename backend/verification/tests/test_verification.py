@@ -231,6 +231,10 @@ class SignedQrTests(unittest.TestCase):
                    "pincode": "201304", "address": qr.data["address"]}
         self.assertEqual([], compare_printed_with_qr(printed, qr.data, "XXXX-XXXX-4626"))
 
+    def test_qr_only_upload_without_printed_fields_has_no_mismatch(self):
+        qr = verify_qr_payload(self.payload(), (self.cert_path,))
+        self.assertEqual([], compare_printed_with_qr({}, qr.data, ""))
+
     def test_blank_frames_cannot_pass_face_or_liveness(self):
         qr = verify_qr_payload(self.payload(), (self.cert_path,))
         frame = BytesIO()

@@ -21,11 +21,10 @@ import static org.mockito.Mockito.*;
 class MyDocumentsControllerTest {
     @Mock AppSessionService sessions;
     @Mock UserDocumentRepository verifiedDocs;
-    @Mock UserDocRepository uploadedDocs;
     @Mock SelfieVerificationRepository selfies;
     @Mock DocumentVerificationService verifier;
-    @Mock DocumentService uploads;
     @Mock S3StorageService storageService;
+    @Mock VerificationJobService verificationJobs;
     @InjectMocks MyDocumentsController controller;
 
     @Test void clientCannotAccessVerificationCatalogue() {
@@ -119,6 +118,36 @@ class MyDocumentsControllerTest {
         var item = controller.detail("Bearer lawyer", "PAN").getBody();
 
         assertEquals("https://res.storageService.com/demo/pan-qr.jpg", item.qrPhotoUrl());
+    }
+
+    @Test void verifiedAadhaarDoesNotExposeStaleQrMismatchFields() {
+        when(sessions.requireAccount("Bearer lawyer")).thenReturn(new AppSessionService.Account("owner", "LAWYER_FRESHER"));
+        UserDocument doc = new UserDocument();
+        doc.setDocumentType(DocumentType.AADHAAR);
+        doc.setVerificationStatus(VerificationStatus.VERIFIED);
+        doc.setQrMismatchFields(List.of("name", "dob", "gender", "pincode", "address", "aadhaarNumber"));
+        when(verifiedDocs.findByUserIdAndDocumentType("owner", DocumentType.AADHAAR)).thenReturn(Optional.of(doc));
+
+        var item = controller.detail("Bearer lawyer", "AADHAAR").getBody();
+
+        assertEquals("VERIFIED", item.status());
+        assertTrue(item.mismatchFields().isEmpty());
+    }
+
+    @Test void pendingDocumentStillExposesMismatchFields() {
+        when(sessions.requireAccount("Bearer lawyer")).thenReturn(new AppSessionService.Account("owner", "LAWYER_FRESHER"));
+        UserDocument doc = new UserDocument();
+        doc.setDocumentType(DocumentType.PAN);
+        doc.setVerificationStatus(VerificationStatus.PENDING);
+        doc.setCrossDocumentMismatchFields(List.of("name", "dob"));
+        doc.setRequiresManualReview(true);
+        doc.setPendingReason("PAN_MISMATCH");
+        when(verifiedDocs.findByUserIdAndDocumentType("owner", DocumentType.PAN)).thenReturn(Optional.of(doc));
+
+        var item = controller.detail("Bearer lawyer", "PAN").getBody();
+
+        assertEquals("PENDING", item.status());
+        assertEquals(List.of("name", "dob"), item.mismatchFields());
     }
 
     @Test void verifiedAadhaarDetailUsesSignedQrData() {

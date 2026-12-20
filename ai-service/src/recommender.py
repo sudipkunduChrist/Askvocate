@@ -5,6 +5,7 @@ import hashlib
 import json
 import pickle
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -146,15 +147,26 @@ def _file_hash(path: Path) -> str:
     return digest.hexdigest()
 
 
+_MODEL_LOCK = threading.Lock()
+_MODEL: SentenceTransformer | None = None
+
+
 def _load_embedding_model() -> SentenceTransformer:
     """Use the local Hugging Face cache first, downloading only on the first-ever run."""
-    try:
-        from huggingface_hub import snapshot_download
+    global _MODEL
+    if _MODEL is not None:
+        return _MODEL
+    with _MODEL_LOCK:
+        if _MODEL is None:
+            try:
+                from huggingface_hub import snapshot_download
 
-        local_snapshot = snapshot_download(MODEL_NAME, local_files_only=True)
-        return SentenceTransformer(local_snapshot, local_files_only=True)
-    except (OSError, ValueError):
-        return SentenceTransformer(MODEL_NAME)
+                local_snapshot = snapshot_download(MODEL_NAME, local_files_only=True)
+                model = SentenceTransformer(local_snapshot, local_files_only=True)
+            except (OSError, ValueError):
+                model = SentenceTransformer(MODEL_NAME)
+            _MODEL = model
+    return _MODEL
 
 
 class RecommendationEngine:

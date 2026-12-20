@@ -4,8 +4,6 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
@@ -24,7 +22,6 @@ import java.util.Map;
  */
 @Getter
 @Document(collection = "documents")
-@CompoundIndex(name = "user_document_type", def = "{'userId': 1, 'documentType': 1}")
 public class UserDocument {
 
     @Setter
@@ -33,7 +30,6 @@ public class UserDocument {
 
     /** User identifier extracted from the JWT {@code sub} claim. */
     @Setter
-    @Indexed
     private String userId;
 
     /** The type of identity document submitted. */
@@ -79,13 +75,11 @@ public class UserDocument {
     /** Keyed digest of the Bar Council enrollment number for duplicate detection. */
     @Setter
     @JsonIgnore
-    @Indexed
     private String enrollmentNumberHash;
 
     /** Keyed digest of the full PAN for duplicate detection. */
     @Setter
     @JsonIgnore
-    @Indexed
     private String panNumberHash;
 
     /** Signed PII decoded from the PAN Enhanced Secure QR. */

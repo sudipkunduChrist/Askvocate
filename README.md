@@ -290,6 +290,15 @@ macOS / Linux:
 
 Or press **Run ▶** in Android Studio. The app needs **Camera** permission for document capture and the live selfie.
 
+### Jetpack Compose migration
+
+New and migrated screens use Compose; existing View/Fragment screens keep working unchanged during the transition.
+
+- **Design system:** `app/src/main/java/com/example/askvocate/ui/theme/` — `AskvocateTheme`, typography, shapes and spacing tokens. Both Compose and the legacy themes use the same brand palette.
+- **Pattern:** a thin `Fragment` hosts a `ComposeView`; state is exposed as an immutable UI model; the screen is a stateless `@Composable`. Activity-bound work (pickers, camera, QR scanner, selfie, dialogs) stays in the Fragment.
+- **Migrated so far:** Search History (`ui/searchhistory/`) and My Documents (`ui/documents/`). My Documents is the flagship reference: `MyDocumentsScreen` renders the catalogue, detail, status cards and upload actions, while `MyDocumentsFragment` keeps the upload/QR/selfie controllers.
+- Camera, QR and liveness flows stay in their existing View-based Activities until their dedicated migration.
+
 After pulling updates, re-check `ApiConfig.kt` — the URLs are local developer settings and may be changed by a teammate.
 
 ---

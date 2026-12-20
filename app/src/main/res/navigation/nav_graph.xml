@@ -247,8 +247,7 @@
     <fragment
         android:id="@+id/nav_search_history"
         android:name="com.example.askvocate.ui.searchhistory.SearchHistoryFragment"
-        android:label="@string/search_history_title"
-        tools:layout="@layout/fragment_search_history" />
+        android:label="@string/search_history_title" />
 
     <fragment
         android:id="@+id/nav_chat_list"
@@ -297,7 +296,7 @@
 
     <fragment android:id="@+id/nav_my_documents"
         android:name="com.example.askvocate.ui.documents.MyDocumentsFragment"
-        android:label="My Documents" tools:layout="@layout/fragment_my_documents" />
+        android:label="My Documents" />
 
     <fragment
         android:id="@+id/nav_saved_advocates"

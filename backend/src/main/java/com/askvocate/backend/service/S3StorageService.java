@@ -113,16 +113,6 @@ public class S3StorageService {
     // ── Public API ──────────────────────────────────────────────────
 
     /**
-     * Uploads a document image to S3 and returns a pre-signed URL (up to 7 days).
-     * Used by {@link DocumentService} for generic uploads so the link stored in MongoDB is directly viewable.
-     */
-    public String uploadFile(MultipartFile file, String folder) throws IOException {
-        String key = buildKey(folder, "file", extension(file));
-        putObject(file.getBytes(), key, contentType(file));
-        return getSignedUrl(key);
-    }
-
-    /**
      * Uploads a selfie image and returns a {@link StorageRef} carrying the
      * S3 key as {@code publicId} and the pre-signed URL as {@code secureUrl}.
      */
@@ -152,6 +142,27 @@ public class S3StorageService {
      *
      * <p>Enforces a 30 MB safety cap on the delivered image.
      */
+    /** Downloads an object by key with a 15 MB safety cap. */
+    public byte[] downloadBytes(String key) throws IOException {
+        if (key == null || key.isBlank()) {
+            throw new IOException("Invalid S3 object key.");
+        }
+        try {
+            ResponseBytes<GetObjectResponse> response = s3Client.getObjectAsBytes(
+                    GetObjectRequest.builder().bucket(bucketName).key(key).build());
+            byte[] body = response.asByteArray();
+            if (body.length > 15 * 1024 * 1024) {
+                throw new IOException("Stored image exceeds the 15 MB delivery limit.");
+            }
+            return body;
+        } catch (NoSuchKeyException e) {
+            throw new IOException("Stored image is unavailable (not found in S3).", e);
+        } catch (S3Exception e) {
+            throw new IOException("Failed to download image from S3: "
+                    + e.awsErrorDetails().errorMessage(), e);
+        }
+    }
+
     public byte[] downloadReference(StorageRef ref) throws IOException {
         String key = ref.getPublicId();
         if (key == null || key.isBlank()) {

@@ -134,7 +134,7 @@ export async function fetchPendingDocuments(): Promise<PendingDocument[]> {
   if (IS_DEMO_MODE) return demoApi.fetchPendingDocuments();
 
   const payload = await adminRequest<unknown>(
-    '/api/admin/verification/documents/pending?type=PAN',
+    '/api/admin/verification/documents/pending?type=PAN&page=0&size=500',
   );
   if (!Array.isArray(payload)) {
     throw new ApiError('The server returned an unexpected document list.');

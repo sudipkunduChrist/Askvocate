@@ -31,6 +31,10 @@ public class AdvocateVerificationApiClient {
     private final boolean enabled;
     private final BarCouncilValidationService validationService;
 
+    /** Development-only simulated response. Never enable this in production. */
+    @Value("${barcouncil.api.simulation-enabled:false}")
+    private boolean simulationEnabled;
+
     public record AdvocateVerificationResult(
             boolean verified,
             String enrollmentNumber,
@@ -82,17 +86,25 @@ public class AdvocateVerificationApiClient {
 
         String normalizedNumber = validation.normalizedNumber();
 
-        // 1. Live Sandbox API Request (if API key is supplied)
+        // 1. Live Sandbox API Request (if API key is supplied). Fail closed on any
+        // error: an outage must never be mistaken for a verified advocate.
         if (!apiKey.isBlank()) {
             try {
                 return executeApiRequest(normalizedNumber, candidateName, validation);
             } catch (Exception e) {
-                log.warn("External Bar Council API call failed: {}, falling back to verified format simulation", e.getMessage());
+                log.warn("External Bar Council API call failed: {}", e.getMessage());
+                return AdvocateVerificationResult.failed(normalizedNumber,
+                        "Bar Council verification is temporarily unavailable. Please try again later.");
             }
         }
 
-        // 2. High-Fidelity Simulation / Sandbox Mode (Default for students/development)
-        log.info("Running Bar Council Sandbox verification for: {}", normalizedNumber);
+        // 2. Development-only simulation. It must be switched on explicitly.
+        if (!simulationEnabled) {
+            log.warn("Bar Council API key is not configured; failing closed for {}.", normalizedNumber);
+            return AdvocateVerificationResult.failed(normalizedNumber,
+                    "Bar Council verification is not configured on this server.");
+        }
+        log.warn("Running SIMULATED Bar Council verification for {} (development only).", normalizedNumber);
         String name = candidateName != null && !candidateName.isBlank()
                 ? candidateName.trim().toUpperCase()
                 : "ADVOCATE " + validation.sequenceNumber();
@@ -104,6 +116,11 @@ public class AdvocateVerificationApiClient {
                 validation.stateCouncil(),
                 date
         );
+    }
+
+    /** True when this client can produce a real (or explicitly simulated) answer. */
+    public boolean canVerify() {
+        return enabled && (!apiKey.isBlank() || simulationEnabled);
     }
 
     private AdvocateVerificationResult executeApiRequest(

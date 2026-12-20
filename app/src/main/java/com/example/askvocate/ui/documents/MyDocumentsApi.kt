@@ -9,6 +9,7 @@ import android.media.ExifInterface
 import com.example.askvocate.network.ApiConfig
 import com.example.askvocate.util.SessionManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -36,6 +37,10 @@ data class MyDocument(
     val required: Boolean = false, val requirementGroup: String? = null,
     val mismatchFields: List<String> = emptyList()
 ) {
+    /** Verified documents are authoritative; never surface stale mismatch data as an error. */
+    val visibleMismatchFields: List<String>
+        get() = if (status == "VERIFIED") emptyList() else mismatchFields
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("type", type)
         put("title", title)
@@ -98,7 +103,9 @@ class MyDocumentsApi(private val context: Context) {
             (URL("${ApiConfig.BASE_URL}/api/my-documents$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 15_000
-                readTimeout = 45_000
+                // Verification can run several OCR passes; keep the socket open
+                // while the server works instead of giving up and retrying.
+                readTimeout = 120_000
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
             }
@@ -287,21 +294,36 @@ class MyDocumentsApi(private val context: Context) {
         } finally { conn.disconnect() }
     }
 
+    /**
+     * Uploads a document, then polls the background job until it finishes.
+     * The server returns a job id immediately, so a long OCR run no longer holds
+     * the request open and a retry of the same image is de-duplicated.
+     */
     suspend fun upload(type: String, front: Uri, back: Uri?): MyDocument = withContext(Dispatchers.IO) {
         val frontFile = compressImage(front)
         val backFile = try { back?.let(::compressImage) } catch (error: Exception) {
             frontFile.delete()
             throw error
         }
+        try {
+            val jobId = submitAsync(type, frontFile, backFile)
+            awaitJob(jobId)
+            detail(type)
+        } finally {
+            frontFile.delete()
+            backFile?.delete()
+        }
+    }
+
+    private fun submitAsync(type: String, front: File, back: File?): String {
         val boundary = "askvocate-${UUID.randomUUID()}"
         val conn = try {
-            connection("/$type", "POST").apply {
+            connection("/$type/async", "POST").apply {
                 doOutput = true
                 setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 setChunkedStreamingMode(64 * 1024)
             }
         } catch (error: Exception) {
-            frontFile.delete(); backFile?.delete()
             throw error
         }
         try {
@@ -311,20 +333,48 @@ class MyDocumentsApi(private val context: Context) {
                     file.inputStream().use { input -> input.copyTo(out) }
                     out.write("\r\n".toByteArray())
                 }
-                part("front", frontFile)
-                if (backFile != null) part("back", backFile)
+                part("front", front)
+                if (back != null) part("back", back)
                 out.write("--$boundary--\r\n".toByteArray())
             }
-            MyDocument.from(JSONObject(response(conn)))
+            val json = JSONObject(response(conn))
+            val jobId = json.optionalText("jobId")
+            if (jobId.isNullOrBlank()) {
+                throw IllegalStateException("The server did not start document verification. Please try again.")
+            }
+            return jobId
         } catch (error: IOException) {
             throw IllegalStateException("Could not upload the document. Check your connection and try again.")
         } catch (error: JSONException) {
             throw IllegalStateException("The server returned an unexpected response. Please try again.")
         } finally {
             conn.disconnect()
-            frontFile.delete()
-            backFile?.delete()
         }
+    }
+
+    private suspend fun awaitJob(jobId: String) {
+        val deadline = System.currentTimeMillis() + 180_000
+        while (System.currentTimeMillis() < deadline) {
+            val conn = connection("/jobs/$jobId")
+            val json = try {
+                JSONObject(response(conn))
+            } catch (error: JSONException) {
+                throw IllegalStateException("The server returned an unexpected response. Please try again.")
+            } finally {
+                conn.disconnect()
+            }
+            when (json.optString("status")) {
+                "DONE" -> return
+                "FAILED" -> throw IllegalStateException(
+                    json.optionalText("error")
+                        ?: "Document verification could not be completed. Please try again."
+                )
+            }
+            delay(1_500)
+        }
+        throw IllegalStateException(
+            "Verification is still processing. Please check back in a moment."
+        )
     }
 
     /** Normalize camera and gallery images into OCR-friendly JPEGs under 8 MiB each. */

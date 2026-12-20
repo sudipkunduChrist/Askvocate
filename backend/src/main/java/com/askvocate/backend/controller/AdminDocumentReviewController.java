@@ -5,12 +5,18 @@ import com.askvocate.backend.repository.UserDocumentRepository;
 import com.askvocate.backend.service.AppSessionService;
 import com.askvocate.backend.service.S3StorageService;
 import com.askvocate.backend.service.DocumentVerificationService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** Admin-only document review queue for every document type that requires manual review. */
 @RestController
@@ -50,12 +56,50 @@ public class AdminDocumentReviewController {
     public record ReviewChecklistItem(String key, String label) {}
 
     @GetMapping("/pending")
-    public List<AdminDocumentResponse> pending(
-            @RequestParam(value = "type", required = false) String type) {
-        List<UserDocument> pending = type == null || type.isBlank()
-                ? documents.findByRequiresManualReviewTrue()
-                : documents.findByRequiresManualReviewTrueAndDocumentType(parseType(type));
-        return pending.stream().map(this::toResponse).toList();
+    public ResponseEntity<List<AdminDocumentResponse>> pending(
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "100") int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 500);
+        Pageable pageable = PageRequest.of(safePage, safeSize,
+                Sort.by(Sort.Direction.DESC, "updatedAt"));
+        Page<UserDocument> result = type == null || type.isBlank()
+                ? documents.findByRequiresManualReviewTrue(pageable)
+                : documents.findByRequiresManualReviewTrueAndDocumentType(parseType(type), pageable);
+
+        // One batched Aadhaar lookup for the whole page instead of one query per row.
+        Map<String, QrData> aadhaarByUser = aadhaarQrByUser(result.getContent());
+        List<AdminDocumentResponse> body = result.getContent().stream()
+                .map(doc -> toResponse(doc, aadhaarByUser.get(doc.getUserId())))
+                .toList();
+        return ResponseEntity.ok()
+                .header("X-Total-Count", Long.toString(result.getTotalElements()))
+                .header("X-Page", Integer.toString(result.getNumber()))
+                .header("X-Page-Size", Integer.toString(result.getSize()))
+                .body(body);
+    }
+
+    private Map<String, QrData> aadhaarQrByUser(List<UserDocument> page) {
+        Set<String> userIds = page.stream()
+                .map(UserDocument::getUserId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toSet());
+        if (userIds.isEmpty()) return Map.of();
+        Map<String, QrData> result = new HashMap<>();
+        for (UserDocument aadhaar : documents.findByUserIdInAndDocumentType(userIds, DocumentType.AADHAAR)) {
+            if (aadhaar.getQrData() != null) {
+                result.putIfAbsent(aadhaar.getUserId(), aadhaar.getQrData());
+            }
+        }
+        return result;
+    }
+
+    private AdminDocumentResponse toResponse(UserDocument doc) {
+        QrData qrData = documents.findByUserIdAndDocumentType(doc.getUserId(), DocumentType.AADHAAR)
+                .map(UserDocument::getQrData)
+                .orElse(null);
+        return toResponse(doc, qrData);
     }
 
     @GetMapping("/{id}")
@@ -118,18 +162,16 @@ public class AdminDocumentReviewController {
         }
     }
 
-    private AdminDocumentResponse toResponse(UserDocument doc) {
+    private AdminDocumentResponse toResponse(UserDocument doc, QrData aadhaarQr) {
         Map<String, String> qr = new LinkedHashMap<>();
-        documents.findByUserIdAndDocumentType(doc.getUserId(), DocumentType.AADHAAR)
-                .map(UserDocument::getQrData)
-                .ifPresent(data -> {
-                    putIfPresent(qr, "name", data.getName());
-                    putIfPresent(qr, "dob", data.getDob());
-                    putIfPresent(qr, "gender", data.getGender());
-                    putIfPresent(qr, "address", data.getAddress());
-                    putIfPresent(qr, "pincode", data.getPincode());
-                    putIfPresent(qr, "aadhaarLast4", data.getAadhaarLast4());
-                });
+        if (aadhaarQr != null) {
+            putIfPresent(qr, "name", aadhaarQr.getName());
+            putIfPresent(qr, "dob", aadhaarQr.getDob());
+            putIfPresent(qr, "gender", aadhaarQr.getGender());
+            putIfPresent(qr, "address", aadhaarQr.getAddress());
+            putIfPresent(qr, "pincode", aadhaarQr.getPincode());
+            putIfPresent(qr, "aadhaarLast4", aadhaarQr.getAadhaarLast4());
+        }
         List<StorageRef> images = doc.getStorageReferences() == null ? List.of()
                 : doc.getStorageReferences().stream().map(ref -> {
                     String publicId = ref.getPublicId();

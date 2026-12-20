@@ -85,27 +85,48 @@ public class SelfieVerificationService {
         if (attempt == null) throw new DocumentVerificationException("Selfie challenge is invalid, expired, or already used.");
         attempt.setChallengeConsumedAt(now);
         try {
-            List<StorageRef> references = new ArrayList<>(aadhaar.getStorageReferences());
-            references.sort(Comparator.comparing(ref -> "back".equals(ref.getLabel()) ? 0 : 1));
             byte[] qrImage = null;
+            byte[] qrPhoto = null;
             String qrFailure = "No signed Aadhaar QR matching the printed details was found.";
-            for (StorageRef reference : references) {
+            // The QR photograph is stored once when the Aadhaar QR is verified.
+            // Re-use it instead of re-downloading the card and re-verifying the QR.
+            QrData qrData = aadhaar.getQrData();
+            if (qrData != null && qrData.getPhotoPublicId() != null
+                    && !qrData.getPhotoPublicId().isBlank()) {
                 try {
-                    byte[] candidate = storageService.downloadReference(reference);
-                    VisionVerificationClient.QrResult qr = vision.verifyAadhaarQr(candidate,
-                            aadhaar.getExtractedData(), aadhaar.getMaskedDocumentNumber());
-                    if (qr.matched()) {
-                        qrImage = candidate;
-                        break;
-                    }
-                    if (qr.reason() != null) qrFailure = qr.reason();
+                    qrPhoto = storageService.downloadBytes(qrData.getPhotoPublicId());
                 } catch (Exception error) {
-                    qrFailure = "Stored Aadhaar image could not be read for selfie verification.";
+                    qrFailure = "Stored Aadhaar QR photo could not be read for selfie verification.";
                 }
             }
-            if (qrImage == null) throw new DocumentVerificationException(qrFailure);
-            VisionVerificationClient.SelfieResult result = vision.verifySelfie(qrImage,
-                    List.of(center.getBytes(), turned.getBytes(), returned.getBytes()), attempt.getExpectedTurn());
+            if (qrPhoto == null) {
+                // Legacy records created before the QR photo was stored: fall back
+                // to re-verifying the stored card image.
+                List<StorageRef> references = new ArrayList<>(aadhaar.getStorageReferences());
+                references.sort(Comparator.comparing(ref -> "back".equals(ref.getLabel()) ? 0 : 1));
+                for (StorageRef reference : references) {
+                    try {
+                        byte[] candidate = storageService.downloadReference(reference);
+                        VisionVerificationClient.QrResult qr = vision.verifyAadhaarQr(candidate,
+                                aadhaar.getExtractedData(), aadhaar.getMaskedDocumentNumber());
+                        if (qr.matched()) {
+                            qrImage = candidate;
+                            break;
+                        }
+                        if (qr.reason() != null) qrFailure = qr.reason();
+                    } catch (Exception error) {
+                        qrFailure = "Stored Aadhaar image could not be read for selfie verification.";
+                    }
+                }
+            }
+            List<byte[]> frames = List.of(center.getBytes(), turned.getBytes(), returned.getBytes());
+            VisionVerificationClient.SelfieResult result;
+            if (qrPhoto != null) {
+                result = vision.verifySelfieWithPhoto(qrPhoto, frames, attempt.getExpectedTurn());
+            } else {
+                if (qrImage == null) throw new DocumentVerificationException(qrFailure);
+                result = vision.verifySelfie(qrImage, frames, attempt.getExpectedTurn());
+            }
             attempt.setFaceMatchScore(result.faceMatchScore());
             attempt.setFaceMatchThreshold(result.faceMatchThreshold());
             attempt.setLivenessPassed(result.livenessPassed());

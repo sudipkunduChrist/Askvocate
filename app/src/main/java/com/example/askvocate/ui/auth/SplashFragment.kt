@@ -10,20 +10,22 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.NavHostFragment
 import com.example.askvocate.R
 import com.example.askvocate.databinding.FragmentSplashBinding
-import com.example.askvocate.util.SessionManager
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SplashFragment : Fragment() {
 
     private var _binding: FragmentSplashBinding? = null
     private val binding get() = _binding!!
-    
+
+    private val viewModel: SplashViewModel by viewModels()
+
     private val animators = mutableListOf<Animator>()
 
     override fun onCreateView(
@@ -39,30 +41,32 @@ class SplashFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         startAnimations()
+        viewModel.start()
 
-        // Validate the cached identity against the database while the splash
-        // animation runs. A deleted database record immediately invalidates it.
+        // Collect with repeatOnLifecycle: if the app is backgrounded while the splash
+        // is loading, this collector restarts on return and StateFlow re-emits the
+        // ready state, so navigation can no longer be lost.
         viewLifecycleOwner.lifecycleScope.launch {
-            val validation = async { SessionManager.validateWithServer(requireContext()) }
-            delay(4000)
-            if (isAdded && _binding != null) {
-                val navController = NavHostFragment.findNavController(this@SplashFragment)
-                val sessionResult = validation.await()
-                val needsNewAppSession = SessionManager.getUserRole(requireContext())
-                    .equals("CLIENT", ignoreCase = true) &&
-                    SessionManager.getAppToken(requireContext()).isBlank()
-                if (sessionResult == SessionManager.ValidationResult.INVALID || needsNewAppSession) {
-                    SessionManager.setLoggedIn(requireContext(), false)
-                }
-
-                if (SessionManager.isLoggedIn(requireContext()) &&
-                    sessionResult != SessionManager.ValidationResult.INVALID) {
-                    navController.navigate(R.id.action_splash_to_home)
-                } else {
-                    navController.navigate(R.id.action_splash_to_role_selection)
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.state.collect { state ->
+                    if (state is SplashState.Ready) navigate(state.loggedIn)
                 }
             }
         }
+    }
+
+    private fun navigate(loggedIn: Boolean) {
+        if (!isAdded || _binding == null) return
+        val navController = NavHostFragment.findNavController(this)
+        // Guard against a second emission or a restored back stack.
+        if (navController.currentDestination?.id != R.id.nav_splash) return
+
+        val action = if (loggedIn) {
+            R.id.action_splash_to_home
+        } else {
+            R.id.action_splash_to_role_selection
+        }
+        runCatching { navController.navigate(action) }
     }
 
     private fun startAnimations() {

@@ -1,6 +1,5 @@
 package com.askvocate.backend.model;
 
-import com.askvocate.backend.entity.DocType;
 import lombok.Data;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -16,7 +15,6 @@ import java.time.Instant;
 public class SelfieVerification {
     @Id private String id;
     @Indexed private String userId;
-    private DocType documentType = DocType.SELFIE;
     private String aadhaarDocumentId;
     private String aadhaarSubmissionToken;
     private String challengeId;
