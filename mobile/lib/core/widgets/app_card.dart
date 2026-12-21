@@ -23,9 +23,11 @@ class AppCard extends StatelessWidget {
     final content = Padding(padding: padding, child: child);
     return Card(
       color: backgroundColor,
-      child: onTap == null
-          ? content
-          : InkWell(onTap: onTap, child: content),
+      // Only tappable cards need a clip for the InkWell splash. Static cards
+      // skip an anti-aliased clip layer, which trims raster work while
+      // scrolling.
+      clipBehavior: onTap == null ? Clip.none : Clip.antiAlias,
+      child: onTap == null ? content : InkWell(onTap: onTap, child: content),
     );
   }
 }

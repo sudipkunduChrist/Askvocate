@@ -26,11 +26,17 @@ class ClientHomeView extends StatefulWidget {
     required this.session,
     required this.feed,
     this.recentChats = const [],
+    this.recentChatsSection,
   });
 
   final AuthSession session;
   final HomeFeed feed;
   final List<SearchHistoryEntry> recentChats;
+
+  /// Optional self-loading recent chats section used by the signed-in Home
+  /// screen. Kept separate from [recentChats] so tests can render the view
+  /// without a ProviderScope.
+  final Widget? recentChatsSection;
 
   @override
   State<ClientHomeView> createState() => _ClientHomeViewState();
@@ -64,7 +70,9 @@ class _ClientHomeViewState extends State<ClientHomeView> {
     for (final category in widget.feed.categories) {
       if (category.name.toLowerCase() == 'all') return category.id;
     }
-    return widget.feed.categories.isEmpty ? null : widget.feed.categories.first.id;
+    return widget.feed.categories.isEmpty
+        ? null
+        : widget.feed.categories.first.id;
   }
 
   List<FeaturedLawyer> _visibleLawyers(String? selectedId) {
@@ -87,57 +95,67 @@ class _ClientHomeViewState extends State<ClientHomeView> {
   @override
   Widget build(BuildContext context) {
     final feed = widget.feed;
+    final recentChats = widget.recentChats;
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(
-        top: AppSpacing.sm,
-        bottom: AppSpacing.xxl,
+    // One lazily built section per feed block so opening Home only inflates
+    // the sections that are actually near the viewport.
+    final sections = <WidgetBuilder>[
+      (_) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+        child: HomeHeroCard(
+          session: widget.session,
+          onPrimaryAction: () => context.push(AppRoutes.findLawyers),
+        ),
       ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-          child: HomeHeroCard(
-            session: widget.session,
-            onPrimaryAction: () => context.push(AppRoutes.findLawyers),
-          ),
+      (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screen,
+          AppSpacing.lg,
+          AppSpacing.screen,
+          0,
         ),
-        const SizedBox(height: AppSpacing.lg),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-          child: HomeSearchBar(
-            onSubmitted: (query) =>
-                context.push(AppRoutes.findLawyersFor(query: query)),
-            onFilterTap: () =>
-                showComingSoon(context, 'Search filters are coming soon.'),
-          ),
+        child: HomeSearchBar(
+          onSubmitted: (query) =>
+              context.push(AppRoutes.findLawyersFor(query: query)),
+          onFilterTap: () =>
+              showComingSoon(context, 'Search filters are coming soon.'),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-          child: QuickActionsRow(
-            onFindAdvocate: () => context.push(AppRoutes.findLawyers),
-            onAppointments: () => context.go(AppRoutes.cases),
-          ),
+      ),
+      (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screen,
+          AppSpacing.lg,
+          AppSpacing.screen,
+          0,
         ),
-        if (widget.recentChats.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.xl),
-          RecentChatsSection(
-            chats: widget.recentChats,
+        child: QuickActionsRow(
+          onFindAdvocate: () => context.push(AppRoutes.findLawyers),
+          onAppointments: () => context.go(AppRoutes.cases),
+        ),
+      ),
+      if (widget.recentChatsSection != null)
+        (_) => widget.recentChatsSection!
+      else if (recentChats.isNotEmpty)
+        (_) => Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xl),
+          child: RecentChatsSection(
+            chats: recentChats,
             onChatTap: (chat) =>
                 context.push(AppRoutes.findLawyersFor(historyId: chat.id)),
             onViewAll: () => context.push(AppRoutes.searchHistory),
           ),
-        ],
-        const SizedBox(height: AppSpacing.xl),
-        if (feed.upcomingAppointments.isNotEmpty) ...[
-          AppointmentsSection(
+        ),
+      if (feed.upcomingAppointments.isNotEmpty)
+        (_) => Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xl),
+          child: AppointmentsSection(
             appointments: feed.upcomingAppointments,
             onAppointmentTap: (_) => context.go(AppRoutes.cases),
           ),
-          const SizedBox(height: AppSpacing.xl),
-        ],
-        ValueListenableBuilder<String?>(
+        ),
+      (_) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xl),
+        child: ValueListenableBuilder<String?>(
           valueListenable: _selectedCategory,
           builder: (context, selectedId, _) => LegalCategoriesSection(
             categories: feed.categories,
@@ -146,8 +164,10 @@ class _ClientHomeViewState extends State<ClientHomeView> {
             onViewAll: () => context.push(AppRoutes.findLawyers),
           ),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        ValueListenableBuilder<String?>(
+      ),
+      (_) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xl),
+        child: ValueListenableBuilder<String?>(
           valueListenable: _selectedCategory,
           builder: (context, selectedId, _) => TopLawyersSection(
             lawyers: _visibleLawyers(selectedId),
@@ -158,21 +178,37 @@ class _ClientHomeViewState extends State<ClientHomeView> {
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-          child: AssistantPromoCard(
-            onTap: () => context.push(AppRoutes.assistant),
-          ),
+      ),
+      (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screen,
+          AppSpacing.xl,
+          AppSpacing.screen,
+          0,
         ),
-        const SizedBox(height: AppSpacing.xl),
-        InsightsSection(
+        child: AssistantPromoCard(
+          onTap: () => context.push(AppRoutes.assistant),
+        ),
+      ),
+      (_) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xl),
+        child: InsightsSection(
           title: 'Legal Insights',
           items: feed.insights,
           onInsightTap: (item) =>
               showComingSoon(context, 'Article: ${item.title} — coming soon.'),
         ),
-      ],
+      ),
+    ];
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(
+        top: AppSpacing.sm,
+        bottom: AppSpacing.xxl,
+      ),
+      itemCount: sections.length,
+      itemBuilder: (context, index) => sections[index](context),
     );
   }
 }

@@ -1,10 +1,38 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/router/app_routes.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/date_format.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_header.dart';
+import '../../../lawyers/data/search_collections_repository.dart';
 import '../../../lawyers/domain/lawyer_models.dart';
+
+/// Loads recent search-history chats on its own. Keeping the provider watch
+/// here (instead of on HomeScreen) means the history response rebuilding does
+/// not rebuild the whole Home feed.
+class HomeRecentChatsSection extends ConsumerWidget {
+  const HomeRecentChatsSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chats =
+        ref.watch(searchHistoryProvider).asData?.value ??
+        const <SearchHistoryEntry>[];
+    if (chats.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xl),
+      child: RecentChatsSection(
+        chats: chats,
+        onChatTap: (chat) =>
+            context.push(AppRoutes.findLawyersFor(historyId: chat.id)),
+        onViewAll: () => context.push(AppRoutes.searchHistory),
+      ),
+    );
+  }
+}
 
 /// Recent lawyer-matching chats stored in search history. Tapping a row
 /// reopens that chat session.

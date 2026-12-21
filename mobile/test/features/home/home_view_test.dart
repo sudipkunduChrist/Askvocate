@@ -37,8 +37,9 @@ void _useTallViewport(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('Client home renders the full feed for the signed-in client',
-      (tester) async {
+  testWidgets('Client home renders the full feed for the signed-in client', (
+    tester,
+  ) async {
     _useTallViewport(tester);
 
     await tester.pumpWidget(
@@ -58,8 +59,9 @@ void main() {
     expect(find.text('YOUR PRACTICE'), findsNothing);
   });
 
-  testWidgets('Selecting a category filters the top-rated lawyers',
-      (tester) async {
+  testWidgets('Selecting a category filters the top-rated lawyers', (
+    tester,
+  ) async {
     _useTallViewport(tester);
 
     await tester.pumpWidget(
@@ -81,8 +83,9 @@ void main() {
     expect(find.text('Adv. Vikram Malhotra'), findsOneWidget);
   });
 
-  testWidgets('Lawyer home shows the workspace grid and insights',
-      (tester) async {
+  testWidgets('Lawyer home shows the workspace grid and insights', (
+    tester,
+  ) async {
     _useTallViewport(tester);
 
     await tester.pumpWidget(
@@ -149,9 +152,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Client home builds offscreen sections lazily', (tester) async {
+    await tester.pumpWidget(
+      _wrap(ClientHomeView(session: _client, feed: sampleHomeFeed)),
+    );
+
+    // Default 800x600 viewport: the bottom insight carousel is far below the
+    // fold and should not be inflated on the first frame.
+    expect(find.text('Legal Insights'), findsNothing);
+
+    await tester.dragUntilVisible(
+      find.text('Legal Insights'),
+      find.byType(ListView).first,
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Legal Insights'), findsOneWidget);
+  });
+
   group('AppBottomNav', () {
-    testWidgets('clients get Home, Cases, Ask, Messages, Profile',
-        (tester) async {
+    testWidgets('clients get Home, Cases, Ask, Messages, Profile', (
+      tester,
+    ) async {
       final taps = <int>[];
       var askTapped = 0;
 
@@ -184,8 +207,9 @@ void main() {
       expect(askTapped, 1);
     });
 
-    testWidgets('lawyers get Schedule instead of Cases and no Ask button',
-        (tester) async {
+    testWidgets('lawyers get Schedule instead of Cases and no Ask button', (
+      tester,
+    ) async {
       final taps = <int>[];
 
       await tester.pumpWidget(

@@ -57,3 +57,6 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+
+# Local performance profiling captures
+perf-reports/

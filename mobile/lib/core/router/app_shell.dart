@@ -32,16 +32,20 @@ class AppShell extends ConsumerWidget {
         navigationShell.goBranch(0);
       },
       child: Scaffold(
-        body: navigationShell,
-        bottomNavigationBar: AppBottomNav(
-          currentIndex: navigationShell.currentIndex,
-          isLawyer: session.role.isLawyer,
-          onDestinationSelected: (index) => navigationShell.goBranch(
-            index,
-            // Tapping the active tab returns to that branch's root.
-            initialLocation: index == navigationShell.currentIndex,
+        // Keep the scrolling tab content and the bottom bar in separate paint
+        // layers so scrolling does not re-rasterize the navigation chrome.
+        body: RepaintBoundary(child: navigationShell),
+        bottomNavigationBar: RepaintBoundary(
+          child: AppBottomNav(
+            currentIndex: navigationShell.currentIndex,
+            isLawyer: session.role.isLawyer,
+            onDestinationSelected: (index) => navigationShell.goBranch(
+              index,
+              // Tapping the active tab returns to that branch's root.
+              initialLocation: index == navigationShell.currentIndex,
+            ),
+            onAsk: () => context.push(AppRoutes.assistant),
           ),
-          onAsk: () => context.push(AppRoutes.assistant),
         ),
       ),
     );

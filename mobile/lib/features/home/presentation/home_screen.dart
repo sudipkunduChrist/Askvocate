@@ -5,12 +5,11 @@ import '../../../core/widgets/app_backdrop.dart';
 import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loader.dart';
 import '../../auth/application/auth_controller.dart';
-import '../../lawyers/data/search_collections_repository.dart';
-import '../../lawyers/domain/lawyer_models.dart';
 import '../application/home_providers.dart';
 import 'widgets/client_home_view.dart';
 import 'widgets/home_header.dart';
 import 'widgets/lawyer_home_view.dart';
+import 'widgets/recent_chats_section.dart';
 
 /// Home tab inside the signed-in shell. Renders the client feed or the lawyer
 /// workspace feed depending on the signed-in account role.
@@ -24,10 +23,6 @@ class HomeScreen extends ConsumerWidget {
 
     final feedAsync = ref.watch(homeFeedProvider);
     final isLawyer = session.role.isLawyer;
-    final recentChats = isLawyer
-        ? const <SearchHistoryEntry>[]
-        : (ref.watch(searchHistoryProvider).asData?.value ??
-            const <SearchHistoryEntry>[]);
 
     return Scaffold(
       body: AppBackdrop(
@@ -38,10 +33,10 @@ class HomeScreen extends ConsumerWidget {
               HomeHeader(session: session),
               Expanded(
                 child: feedAsync.when(
-                  loading: () =>
-                      const AppLoader(message: 'Loading your home…'),
+                  loading: () => const AppLoader(message: 'Loading your home…'),
                   error: (_, _) => AppErrorState(
-                    message: 'We could not load your home feed. '
+                    message:
+                        'We could not load your home feed. '
                         'Check your connection and try again.',
                     onRetry: () => ref.invalidate(homeFeedProvider),
                   ),
@@ -59,7 +54,9 @@ class HomeScreen extends ConsumerWidget {
                         : ClientHomeView(
                             session: session,
                             feed: feed,
-                            recentChats: recentChats,
+                            // Watches search history itself so the rest of
+                            // Home does not rebuild when chats load.
+                            recentChatsSection: const HomeRecentChatsSection(),
                           ),
                   ),
                 ),

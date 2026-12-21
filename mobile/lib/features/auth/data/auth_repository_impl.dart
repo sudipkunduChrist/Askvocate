@@ -67,7 +67,11 @@ class AuthRepositoryImpl implements AuthRepository {
     final path = switch (role) {
       UserRole.lawyerFresher => ApiEndpoints.registerLawyerFresher,
       UserRole.lawyerExperienced => ApiEndpoints.registerLawyerExperienced,
-      UserRole.client => throw ArgumentError.value(role, 'role', 'Not a lawyer role'),
+      UserRole.client => throw ArgumentError.value(
+        role,
+        'role',
+        'Not a lawyer role',
+      ),
     };
     final data = await api.post(
       path,
@@ -193,7 +197,8 @@ class AuthRepositoryImpl implements AuthRepository {
     }
     final body = Map<String, dynamic>.from(data);
     if (body['success'] != true) {
-      final serverMessage = _nonEmpty(body['error']) ?? _nonEmpty(body['message']);
+      final serverMessage =
+          _nonEmpty(body['error']) ?? _nonEmpty(body['message']);
       throw ApiException(
         message: serverMessage ?? fallbackMessage,
         type: ApiErrorType.badRequest,
@@ -204,8 +209,7 @@ class AuthRepositoryImpl implements AuthRepository {
     if (user is! Map) {
       throw const ApiException(message: 'Unexpected response from the server.');
     }
-    final role =
-        UserRole.tryParse(_nonEmpty(body['role'])) ?? expectedRole;
+    final role = UserRole.tryParse(_nonEmpty(body['role'])) ?? expectedRole;
     if (role == null) {
       throw const ApiException(message: 'Unexpected response from the server.');
     }
@@ -221,15 +225,16 @@ class AuthRepositoryImpl implements AuthRepository {
       name: _nonEmpty(user['name']) ?? 'User',
       email: _nonEmpty(user['email']) ?? '',
       role: role,
-      authProvider:
-          authProvider ?? _nonEmpty(user['provider']) ?? 'LOCAL',
-      profileImageUrl: _nonEmpty(body['profileImageUrl']) ??
+      authProvider: authProvider ?? _nonEmpty(user['provider']) ?? 'LOCAL',
+      profileImageUrl:
+          _nonEmpty(body['profileImageUrl']) ??
           _nonEmpty(user['profileImageUrl']) ??
           '',
     );
 
-    await tokenStore.write(token);
-    await sessionStore.write(session);
+    // Two independent secure-storage writes: run them together so sign-in
+    // navigation is not delayed by serializing both platform calls.
+    await Future.wait([tokenStore.write(token), sessionStore.write(session)]);
     return session;
   }
 

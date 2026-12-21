@@ -418,7 +418,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: Clip.none,
         shape: RoundedRectangleBorder(
           borderRadius: border16,
           side: BorderSide(color: scheme.outline),
