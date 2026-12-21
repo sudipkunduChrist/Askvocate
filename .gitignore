@@ -34,10 +34,12 @@ captures/
 *.aar
 *.ap_
 
-# Python caches
+# Python caches and virtual environments
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.venv/
+**/.venv/
 
 # Temporary files
 *.swp

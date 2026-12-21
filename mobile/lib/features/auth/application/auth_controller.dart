@@ -75,9 +75,10 @@ class AuthController extends Notifier<AuthState> {
 
     preload();
     final (token, stored) = await _preload!;
-    onProgress?.call(0.7);
+    onProgress?.call(0.65);
 
     if (stored == null || token == null || token.trim().isEmpty) {
+      onProgress?.call(0.9);
       // Clear leftovers without blocking launch.
       unawaited(_clearLocal());
       state = const AuthState.unauthenticated();
@@ -86,6 +87,7 @@ class AuthController extends Notifier<AuthState> {
       return false;
     }
 
+    onProgress?.call(0.9);
     // Optimistic: trust the locally stored session and route right away.
     state = AuthState.authenticated(stored);
     unawaited(_validateStoredSession(stored));
@@ -181,8 +183,15 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> signOut() async {
-    await _repo.signOut();
+    // Optimistic like boot: drop the in-memory session on the very next frame
+    // so the router returns to Role Selection instantly. Secure-storage
+    // deletes and the Google sign-out call finish in the background.
     state = const AuthState.unauthenticated();
+    try {
+      await _repo.signOut();
+    } catch (_) {
+      // Best-effort cleanup; the in-memory session is already gone.
+    }
   }
 
   Future<void> _clearLocal() async {

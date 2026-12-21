@@ -47,15 +47,27 @@ public class AuthService {
      * Verifies a Google ID token (from Android Credential Manager) and signs the user in.
      * One email owns exactly one account across the client, fresher and experienced
      * collections; requesting a different role with the same email is rejected.
+     *
+     * <p>Sign-in never creates an account: requests without {@code targetRole} only match
+     * an existing account. The sign-up screens send {@code targetRole}, which creates
+     * the account on first use.</p>
      */
     public Map<String, Object> loginWithGoogle(String idTokenString, String targetRole) {
         GoogleIdToken.Payload payload = verifyGoogleIdToken(idTokenString);
+        String email = payload.getEmail();
+        String name = (String) payload.get("name");
+        String picture = (String) payload.get("picture");
+        return loginWithGoogleProfile(email, name, picture, targetRole);
+    }
 
-        String email = EmailAccountService.normalize(payload.getEmail());
+    /** Account lookup/creation for an already verified Google profile. */
+    Map<String, Object> loginWithGoogleProfile(
+            String rawEmail, String rawName, String picture, String targetRole) {
+        String email = EmailAccountService.normalize(rawEmail);
         if (email == null || email.isBlank()) {
             throw new IllegalArgumentException("Google account has no email");
         }
-        String name = (String) payload.get("name");
+        String name = rawName;
         if (name == null || name.isBlank()) {
             name = email.substring(0, email.indexOf('@'));
         }
@@ -99,12 +111,18 @@ public class AuthService {
             result.put("role", existingRole);
             result.put("user", existingUser);
             result.put("isNewUser", false);
-            result.put("profileImageUrl", payload.get("picture"));
+            result.put("profileImageUrl", picture);
             return result;
         }
 
-        // New User -> Create profile matching targetRole (default: CLIENT)
-        String finalRole = requestedRole.isEmpty() ? "CLIENT" : requestedRole;
+        // Sign-in requests (no targetRole) must not create an account.
+        if (requestedRole.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No Askvocate account exists for this Google email. Please sign up first.");
+        }
+
+        // New User -> Create profile matching the sign-up screen's targetRole.
+        String finalRole = requestedRole;
         Object newUserProfile;
 
         if ("LAWYER_FRESHER".equals(finalRole)) {
@@ -144,7 +162,7 @@ public class AuthService {
         result.put("role", finalRole);
         result.put("user", newUserProfile);
         result.put("isNewUser", true);
-        result.put("profileImageUrl", payload.get("picture"));
+        result.put("profileImageUrl", picture);
         return result;
     }
 

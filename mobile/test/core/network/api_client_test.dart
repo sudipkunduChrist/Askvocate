@@ -63,6 +63,22 @@ void main() {
       expect(adapter.lastRequest?.headers.containsKey('Authorization'), isFalse);
     });
 
+    test('AI GET requests use the long AI receive timeout', () async {
+      final adapter = _FakeAdapter((_) => _json({'record_id': 'ADV-1'}));
+      final client = ApiClient(
+        tokenStore: InMemoryTokenStore('secret-token'),
+        aiDio: Dio()..httpClientAdapter = adapter,
+      );
+
+      await client.aiGet('/lawyers/ADV-1');
+
+      expect(
+        adapter.lastRequest?.receiveTimeout,
+        const Duration(seconds: 90),
+      );
+      expect(adapter.lastRequest?.headers.containsKey('Authorization'), isFalse);
+    });
+
     test('maps Spring error body into ApiException', () async {
       final adapter = _FakeAdapter(
         (_) => _json({'success': false, 'error': 'Invalid credentials'}, 401),

@@ -73,7 +73,9 @@ public class UserController {
     /**
      * POST /api/users/auth/google
      * Body: { "idToken": "<Google ID token from Credential Manager>" }
-     * Verifies the token, logs the user in, or auto-registers them as a CLIENT on first sign-in.
+     * Without targetRole this only signs in an existing account (never creates one).
+     * With targetRole ("CLIENT", "LAWYER_FRESHER", "LAWYER_EXPERIENCED") it is the
+     * sign-up flow and creates the account on first use.
      */
     @PostMapping("/auth/google")
     public ResponseEntity<?> googleAuth(@Valid @RequestBody com.askvocate.backend.dto.GoogleAuthRequest dto) {
@@ -151,6 +153,14 @@ public class UserController {
     }
 
     // ─── Profile Fetch ───────────────────────────────────────────────────────
+
+    /** Revokes the current app token so it can no longer be used. */
+    @PostMapping("/logout")
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        appSessions.revoke(authorization);
+    }
 
     /** Validates the app token and confirms the account still exists. */
     @GetMapping("/session")

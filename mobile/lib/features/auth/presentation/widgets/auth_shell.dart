@@ -33,9 +33,9 @@ class AuthShell extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.sm,
-                  AppSpacing.sm,
+                  AppSpacing.xs,
                   AppSpacing.screen,
-                  AppSpacing.sm,
+                  AppSpacing.xs,
                 ),
                 child: Row(
                   children: [
@@ -56,10 +56,8 @@ class AuthShell extends StatelessWidget {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    const topPad = AppSpacing.md;
-                    // Extra bottom pad lifts the centred block slightly above
-                    // true centre so it doesn't feel low under the top bar.
-                    const bottomPad = AppSpacing.xxl + 96.0;
+                    const topPad = AppSpacing.sm;
+                    const bottomPad = AppSpacing.lg;
                     final minHeight =
                         (constraints.maxHeight - topPad - bottomPad).clamp(
                           0.0,
@@ -76,21 +74,27 @@ class AuthShell extends StatelessWidget {
                       ),
                       child: ConstrainedBox(
                         constraints: BoxConstraints(minHeight: minHeight),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(title, style: context.text.headlineMedium),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              subtitle,
-                              style: context.text.bodyMedium?.copyWith(
-                                color: context.colors.onSurfaceVariant,
+                        // Bias the block slightly above true centre without
+                        // adding layout height, so screens that fit need no
+                        // scrolling (small screens / open keyboard still scroll).
+                        child: Align(
+                          alignment: const Alignment(0, -0.16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(title, style: context.text.headlineMedium),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                subtitle,
+                                style: context.text.bodyMedium?.copyWith(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: AppSpacing.xl),
-                            child,
-                          ],
+                              const SizedBox(height: AppSpacing.lg),
+                              child,
+                            ],
+                          ),
                         ),
                       ),
                     );

@@ -9,6 +9,7 @@ abstract final class ApiEndpoints {
   static const registerLawyerExperienced =
       '/api/users/register/lawyer/experienced';
   static const session = '/api/users/session';
+  static const logout = '/api/users/logout';
 
   static String client(String id) => '/api/users/client/$id';
   static String lawyerFresher(String id) => '/api/users/lawyer/fresher/$id';

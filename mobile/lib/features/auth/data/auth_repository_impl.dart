@@ -148,12 +148,33 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<void> signOut() async {
+    final token = (await tokenStore.read())?.trim();
+    // Local credentials go first so the UI flips and the device is clean
+    // immediately, even if the network revoke below is slow or offline.
     await Future.wait([tokenStore.clear(), sessionStore.clear()]);
-    try {
-      await googleSignIn.signOut();
-    } catch (_) {
-      // Local credentials are already gone; ignore platform sign-out errors.
+
+    Future<void> revokeSession() async {
+      if (token == null || token.isEmpty) return;
+      try {
+        await api.post(
+          ApiEndpoints.logout,
+          headers: {'Authorization': 'Bearer $token'},
+          receiveTimeout: const Duration(seconds: 4),
+        );
+      } catch (_) {
+        // Best effort: the server token expires on its own if unreachable.
+      }
     }
+
+    Future<void> leaveGoogle() async {
+      try {
+        await googleSignIn.signOut();
+      } catch (_) {
+        // Local credentials are already gone; ignore platform sign-out errors.
+      }
+    }
+
+    await Future.wait([revokeSession(), leaveGoogle()]);
   }
 
   // ── Response parsing ────────────────────────────────────────────────

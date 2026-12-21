@@ -8,11 +8,10 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from .llm_router import NVIDIA_MODEL, NVIDIA_API_URL
+
 
 logger = logging.getLogger(__name__)
-
-NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
-NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-super-120b-a12b")
 ASSISTANT_TIMEOUT_SECONDS = 60
 TIMEOUT_MESSAGE = "The legal assistant took too long to respond. Your conversation is still available. Please retry."
 

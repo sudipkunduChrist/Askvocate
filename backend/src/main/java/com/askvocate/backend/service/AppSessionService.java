@@ -56,6 +56,17 @@ public class AppSessionService {
         return token;
     }
 
+    /**
+     * Revokes the session token from an Authorization header. Idempotent and
+     * safe for missing/expired tokens so sign-out never fails on the client.
+     */
+    public void revoke(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return;
+        String token = authorization.substring(7).trim();
+        if (token.isEmpty()) return;
+        sessions().deleteOne(Filters.eq("tokenDigest", digest(token)));
+    }
+
     public String requireClient(String authorization) {
         Account account = requireAccount(authorization);
         if (!"CLIENT".equals(account.role())) {

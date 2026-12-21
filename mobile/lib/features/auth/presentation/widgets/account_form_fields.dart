@@ -35,61 +35,75 @@ class AccountFormFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        AppTextField(
-          controller: nameController,
-          label: 'Full Name',
-          hint: 'Your full name',
-          prefixIcon: Icons.person_outline_rounded,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.name],
-          enabled: enabled,
-          errorText: nameError,
-          onChanged: (_) => onChanged?.call(),
+    // Compact field padding (12px vertical) keeps all four sign-up fields on
+    // one screen with the action buttons and footer, so the page needs no
+    // scrolling on standard phones.
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppTextField(
-          controller: emailController,
-          label: 'Email',
-          hint: 'you@example.com',
-          prefixIcon: Icons.mail_outline_rounded,
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.email],
-          enabled: enabled,
-          errorText: emailError,
-          onChanged: (_) => onChanged?.call(),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        AppTextField(
-          controller: passwordController,
-          label: 'Password',
-          hint: 'At least 6 characters',
-          prefixIcon: Icons.lock_outline_rounded,
-          obscureText: true,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.newPassword],
-          enabled: enabled,
-          errorText: passwordError,
-          onChanged: (_) => onChanged?.call(),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        AppTextField(
-          controller: confirmPasswordController,
-          label: 'Confirm Password',
-          hint: 'Re-enter your password',
-          prefixIcon: Icons.lock_outline_rounded,
-          obscureText: true,
-          textInputAction: TextInputAction.done,
-          autofillHints: const [AutofillHints.newPassword],
-          enabled: enabled,
-          errorText: confirmPasswordError,
-          onChanged: (_) => onChanged?.call(),
-          onSubmitted: (_) => onSubmitted?.call(),
-        ),
-      ],
+      ),
+      child: Column(
+        children: [
+          AppTextField(
+            controller: nameController,
+            label: 'Full Name',
+            hint: 'Your full name',
+            prefixIcon: Icons.person_outline_rounded,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.name],
+            enabled: enabled,
+            errorText: nameError,
+            onChanged: (_) => onChanged?.call(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: emailController,
+            label: 'Email',
+            hint: 'you@example.com',
+            prefixIcon: Icons.mail_outline_rounded,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.email],
+            enabled: enabled,
+            errorText: emailError,
+            onChanged: (_) => onChanged?.call(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: passwordController,
+            label: 'Password',
+            hint: 'At least 6 characters',
+            prefixIcon: Icons.lock_outline_rounded,
+            obscureText: true,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.newPassword],
+            enabled: enabled,
+            errorText: passwordError,
+            onChanged: (_) => onChanged?.call(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: confirmPasswordController,
+            label: 'Confirm Password',
+            hint: 'Re-enter your password',
+            prefixIcon: Icons.lock_outline_rounded,
+            obscureText: true,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.newPassword],
+            enabled: enabled,
+            errorText: confirmPasswordError,
+            onChanged: (_) => onChanged?.call(),
+            onSubmitted: (_) => onSubmitted?.call(),
+          ),
+        ],
+      ),
     );
   }
 }

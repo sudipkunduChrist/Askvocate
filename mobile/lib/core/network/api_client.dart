@@ -57,12 +57,16 @@ class ApiClient {
     String path, {
     Object? data,
     Duration? receiveTimeout,
+    Map<String, String>? headers,
   }) {
     return _run(
       () => _backend.post(
         path,
         data: data,
-        options: _timeouts(receiveTimeout),
+        options: Options(
+          receiveTimeout: receiveTimeout,
+          headers: headers,
+        ),
       ),
     );
   }
@@ -92,7 +96,13 @@ class ApiClient {
   // ── AI service requests (no auth header) ────────────────────────────
 
   Future<dynamic> aiGet(String path) {
-    return _run(() => _ai.get(path), isAi: true);
+    return _run(
+      () => _ai.get(
+        path,
+        options: Options(receiveTimeout: AppConfig.aiReceiveTimeout),
+      ),
+      isAi: true,
+    );
   }
 
   Future<dynamic> aiPost(String path, {Object? data}) {

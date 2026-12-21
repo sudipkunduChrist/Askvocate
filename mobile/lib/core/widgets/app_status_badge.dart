@@ -60,9 +60,13 @@ class AppStatusBadge extends StatelessWidget {
               decoration: BoxDecoration(color: foreground, shape: BoxShape.circle),
             ),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: context.text.labelSmall?.copyWith(color: foreground),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.labelSmall?.copyWith(color: foreground),
+            ),
           ),
         ],
       ),

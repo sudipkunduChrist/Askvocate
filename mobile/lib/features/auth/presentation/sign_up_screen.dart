@@ -166,7 +166,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             onChanged: _clearErrors,
             onSubmitted: _submit,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           AuthMessageBanner(message: _formError),
           AppButton(
             label: 'Sign Up',
@@ -174,15 +174,15 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             isLoading: _submitting,
             onPressed: _busy ? null : _submit,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           const OrDivider(),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           GoogleAuthButton(
             label: 'Sign up with Google',
             isLoading: _googleSubmitting,
             onPressed: _busy ? null : _signUpWithGoogle,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.sm),
           AuthFooterLink(
             prompt: 'Already have an account?',
             actionLabel: 'Sign In',

@@ -14,13 +14,17 @@ class _FakeAuthRepository implements AuthRepository {
   SessionValidation validation = SessionValidation.valid;
   Completer<SessionValidation>? pending;
   int signOutCalls = 0;
+  Completer<void>? signOutPending;
 
   @override
   Future<SessionValidation> validateSession() =>
       pending?.future ?? Future.value(validation);
 
   @override
-  Future<void> signOut() async => signOutCalls++;
+  Future<void> signOut() async {
+    signOutCalls++;
+    await signOutPending?.future;
+  }
 
   @override
   Future<AuthSession> signIn({required String email, required String password}) =>
@@ -159,6 +163,25 @@ void main() {
       expect(container.read(authControllerProvider).status,
           AuthStatus.unauthenticated);
     });
+  });
+
+  test('signOut flips the session immediately without waiting for cleanup',
+      () async {
+    final container = makeContainer(token: 'tok', session: _session);
+    await restore(container);
+    expect(container.read(authControllerProvider).isAuthenticated, isTrue);
+
+    repository.signOutPending = Completer<void>();
+    final pending = container.read(authControllerProvider.notifier).signOut();
+
+    // Signed out right away even though storage cleanup is still pending.
+    expect(container.read(authControllerProvider).isAuthenticated, isFalse);
+    expect(container.read(authControllerProvider).status,
+        AuthStatus.unauthenticated);
+    expect(repository.signOutCalls, 1);
+
+    repository.signOutPending!.complete();
+    await pending;
   });
 
   test('restore reports genuine progress stages', () async {

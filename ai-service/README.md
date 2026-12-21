@@ -13,7 +13,7 @@ The legal assistant uses NVIDIA Nemotron through NVIDIA's OpenAI-compatible host
 
 ```env
 NVIDIA_API_KEY=your_nvidia_api_key_here
-NVIDIA_MODEL=nvidia/nemotron-3-super-120b-a12b
+NVIDIA_MODEL=nvidia/nemotron-3-ultra-550b-a55b
 ```
 
 The API key stays in the Python service and must never be added to the Android app. Hosted free access and rate limits are controlled by NVIDIA and may change; the application does not present the service as unlimited or guaranteed legal advice.

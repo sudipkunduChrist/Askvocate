@@ -5,6 +5,7 @@ import 'package:askvocate/core/widgets/app_button.dart';
 import 'package:askvocate/core/widgets/app_text_field.dart';
 import 'package:askvocate/features/auth/data/google_sign_in_service.dart';
 import 'package:askvocate/features/auth/data/session_store.dart';
+import 'package:askvocate/features/boot/presentation/boot_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,13 +29,11 @@ Widget _buildApp() {
   );
 }
 
-/// Advances past the splash screen (300 ms minimum display) and its route
-/// transition.
-Future<void> _passSplash(WidgetTester tester) async {
+/// Advances past the launch loading screen (300 ms minimum display) and the
+/// session restore.
+Future<void> _passBoot(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 320));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 500));
   await tester.pumpAndSettle();
 }
 
@@ -61,13 +60,13 @@ void main() {
     expect(container.read(themeModeProvider), ThemeMode.light);
   });
 
-  testWidgets('Signed-out flow: splash → role selection → onboarding → sign up',
+  testWidgets('Signed-out flow: loading → role selection → onboarding → sign up',
       (tester) async {
     await tester.pumpWidget(_buildApp());
     await tester.pump();
-    expect(find.text('Legal help, made accessible'), findsOneWidget);
+    expect(find.byType(BootScreen), findsOneWidget);
 
-    await _passSplash(tester);
+    await _passBoot(tester);
     expect(find.text('How will you use Askvocate?'), findsOneWidget);
     expect(find.text('I need legal help'), findsOneWidget);
     expect(find.text("I'm a lawyer"), findsOneWidget);
@@ -95,7 +94,7 @@ void main() {
   testWidgets('Lawyer role opens lawyer onboarding and sign-up',
       (tester) async {
     await tester.pumpWidget(_buildApp());
-    await _passSplash(tester);
+    await _passBoot(tester);
 
     await tester.tap(find.text("I'm a lawyer"));
     await tester.pumpAndSettle();
@@ -123,7 +122,7 @@ void main() {
   testWidgets('Sign-in validates fields before calling the backend',
       (tester) async {
     await tester.pumpWidget(_buildApp());
-    await _passSplash(tester);
+    await _passBoot(tester);
     await _openSignUpFromRoleSelection(tester);
 
     await tester.scrollUntilVisible(

@@ -252,6 +252,58 @@ void main() {
       });
     });
 
+    test('signInWithGoogle without targetRole sends only the idToken',
+        () async {
+      final google = _FakeGoogleSignIn(token: 'google-id-token');
+      final harness = _Harness(
+        google: google,
+        responder: (_) => _json({
+          'success': true,
+          'message': 'Login successful',
+          'role': 'CLIENT',
+          'user': {
+            'id': 'c1',
+            'name': 'Asha',
+            'email': 'asha@example.com',
+            'provider': 'GOOGLE',
+          },
+          'appToken': 'tok-google',
+        }),
+      );
+
+      final session = await harness.repository.signInWithGoogle();
+
+      expect(session?.role, UserRole.client);
+      expect(_bodyOf(harness.adapter.requests.single), {
+        'idToken': 'google-id-token',
+      });
+    });
+
+    test('Google sign-in surfaces the sign-up-required error for unknown accounts',
+        () async {
+      final google = _FakeGoogleSignIn(token: 'google-id-token');
+      final harness = _Harness(
+        google: google,
+        responder: (_) => _json({
+          'success': false,
+          'error':
+              'No Askvocate account exists for this Google email. Please sign up first.',
+        }, 401),
+      );
+
+      await expectLater(
+        harness.repository.signInWithGoogle(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            contains('sign up first'),
+          ),
+        ),
+      );
+      expect(await harness.tokenStore.read(), isNull);
+    });
+
     test('signInWithGoogle returns null and makes no network call on cancel',
         () async {
       final harness = _Harness(
@@ -323,13 +375,44 @@ void main() {
       );
     });
 
-    test('signOut clears local credentials and signs out of Google', () async {
+    test('signOut clears local credentials, revokes the token and signs out of Google',
+        () async {
       final google = _FakeGoogleSignIn();
       final harness = _Harness(
         google: google,
         token: 'tok-123',
         session: _storedSession,
         responder: (_) => _json({'success': true}),
+      );
+
+      await harness.repository.signOut();
+
+      expect(await harness.tokenStore.read(), isNull);
+      expect(harness.sessionStore.value, isNull);
+      expect(google.signOutCalls, 1);
+
+      final logout = harness.adapter.requests
+          .singleWhere((r) => r.path == '/api/users/logout');
+      expect(logout.method, 'POST');
+      expect(logout.headers['Authorization'], 'Bearer tok-123');
+    });
+
+    test('signOut still completes locally when the logout endpoint is unreachable',
+        () async {
+      final google = _FakeGoogleSignIn();
+      final harness = _Harness(
+        google: google,
+        token: 'tok-123',
+        session: _storedSession,
+        responder: (options) {
+          if (options.path == '/api/users/logout') {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+            );
+          }
+          return _json({'success': true});
+        },
       );
 
       await harness.repository.signOut();

@@ -25,24 +25,34 @@ except ImportError:
 # Provider availability differs by project, region, plan, and model permissions.
 # Keep current public models as preferences, but discover the models available to the
 # caller's API key before requesting one. This avoids retrying model IDs the project
-# cannot use.
-GEMINI_MODEL_PREFERENCES = (
-    os.getenv("GEMINI_MODEL", "").strip(),
+# cannot use. Preferences are resolved on every call so tests and runtime env changes
+# are honored instead of being frozen at import time.
+GEMINI_MODEL_FALLBACKS = (
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
     "gemini-1.5-flash",
 )
-GROQ_MODEL_PREFERENCES = (
-    os.getenv("GROQ_MODEL", "").strip(),
+GROQ_MODEL_FALLBACKS = (
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
     "llama-3.3-70b-versatile",
     "llama-3.1-70b-versatile",
     "qwen/qwen3.8-27b",
-    "openai/gpt-oss-20b",
-    "openai/gpt-oss-120b",
 )
-NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-ultra-550b-a55b")
+NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-ultra-550b-a55b").strip() \
+    or "nvidia/nemotron-3-ultra-550b-a55b"
 NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+
+
+def _gemini_model_preferences() -> tuple[str, ...]:
+    return (os.getenv("GEMINI_MODEL", "").strip(), *GEMINI_MODEL_FALLBACKS)
+
+
+def _groq_model_preferences() -> tuple[str, ...]:
+    return (os.getenv("GROQ_MODEL", "").strip(), *GROQ_MODEL_FALLBACKS)
 
 
 def _valid_key(name: str) -> bool:
@@ -157,7 +167,7 @@ def _gemini_models_for_key(client: Any) -> tuple[str, ...]:
     except Exception as error:
         logger.info("Gemini model discovery unavailable: %s", type(error).__name__)
         available = set()
-    return _unique_models(GEMINI_MODEL_PREFERENCES, available or None)
+    return _unique_models(_gemini_model_preferences(), available or None)
 
 
 def _groq_models_for_key(client: Any) -> tuple[str, ...]:
@@ -171,7 +181,7 @@ def _groq_models_for_key(client: Any) -> tuple[str, ...]:
     except Exception as error:
         logger.info("Groq model discovery unavailable: %s", type(error).__name__)
         available = set()
-    return _unique_models(GROQ_MODEL_PREFERENCES, available or None)
+    return _unique_models(_groq_model_preferences(), available or None)
 
 
 def _gemini_text(response: Any) -> str:

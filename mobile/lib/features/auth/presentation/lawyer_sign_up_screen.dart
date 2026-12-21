@@ -170,7 +170,7 @@ class _LawyerSignUpScreenState extends ConsumerState<LawyerSignUpScreen> {
               });
             },
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           AccountFormFields(
             nameController: _nameController,
             emailController: _emailController,
@@ -184,7 +184,7 @@ class _LawyerSignUpScreenState extends ConsumerState<LawyerSignUpScreen> {
             onChanged: _clearErrors,
             onSubmitted: _submit,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           AuthMessageBanner(message: _formError),
           AppButton(
             label: 'Sign Up',
@@ -192,15 +192,15 @@ class _LawyerSignUpScreenState extends ConsumerState<LawyerSignUpScreen> {
             isLoading: _submitting,
             onPressed: _busy ? null : _submit,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           const OrDivider(),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
           GoogleAuthButton(
             label: 'Sign up with Google',
             isLoading: _googleSubmitting,
             onPressed: _busy ? null : _signUpWithGoogle,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.sm),
           AuthFooterLink(
             prompt: 'Already have an account?',
             actionLabel: 'Sign In',

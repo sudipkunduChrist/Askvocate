@@ -21,6 +21,8 @@ class AppBackdrop extends StatelessWidget {
             child: ExcludeSemantics(
               child: RepaintBoundary(
                 child: CustomPaint(
+                  isComplex: true,
+                  willChange: false,
                   painter: _WaveBackdropPainter(
                     topColor: semantic.waveA,
                     bottomColor: semantic.waveB,
