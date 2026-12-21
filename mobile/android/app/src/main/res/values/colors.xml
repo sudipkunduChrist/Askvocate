@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Used by the adaptive launcher icon background (mirrors the legacy app). -->
+    <color name="white">#FFFFFFFF</color>
+    <!-- Lavender + Indigo light canvas — matches the Flutter light theme so
+         the native launch window blends into the first Flutter frame. -->
+    <color name="splash_background">#FFF5F2FF</color>
+</resources>
