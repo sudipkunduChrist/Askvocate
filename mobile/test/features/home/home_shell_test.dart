@@ -177,8 +177,12 @@ void main() {
 
     await tester.tap(find.text('Ask'));
     await tester.pumpAndSettle();
-    // App bar title + empty-state heading.
-    expect(find.text('Legal Assistant'), findsNWidgets(2));
+    // App bar title and the legal guide welcome message.
+    expect(find.text('Legal Assistant'), findsOneWidget);
+    expect(
+      find.textContaining('Tell me what happened in your own words'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Good to see you, Asha'), findsNothing);
 
     await tester.binding.handlePopRoute();

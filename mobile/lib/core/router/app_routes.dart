@@ -44,6 +44,9 @@ abstract final class AppRoutes {
 
   /// Full-screen Legal Assistant (centre "Ask" button for clients).
   static const assistant = '/assistant';
+  static const assistantHistory = '/assistant/history';
+  static String assistantLawyerProfile(String lawyerId) =>
+      '/assistant/lawyers/${Uri.encodeComponent(lawyerId)}';
   static const styleGuide = '/style-guide';
 
   static String onboardingFor({required bool isLawyer}) =>

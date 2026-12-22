@@ -59,7 +59,7 @@ lib/
     messages/   Messages tab placeholder
     lawyers/    AI matching, advocate profiles, search history, saved searches
     profile/    account details + Sign Out (profile options pending)
-    assistant/  Legal Assistant placeholder (opened from the centre Ask button)
+    assistant/  Legal Assistant chat, inline matching and saved chat history
     style_guide/
 ```
 
@@ -81,7 +81,7 @@ clears local storage immediately and best-effort revokes the token via
 Phase 3 adds the signed-in shell and the real Home feed. `AppShell` hosts a
 `StatefulShellRoute` with four bottom-navigation branches — Home, Cases
 (Schedule for lawyers), Messages, Profile — plus a centre "Ask" button for
-clients that pushes the full-screen Legal Assistant placeholder. The Home feed
+clients that pushes the full-screen Legal Assistant. The Home feed
 is role-aware:
 
 - **Client** — greeting hero with Find an Advocate CTA, search pill, quick
@@ -124,6 +124,34 @@ Spring backend (no mock data):
 
 These screens live inside the Home branch of the shell, so the system back
 gesture returns to Find Your Lawyer / Home as expected.
+
+Phase 5 adds the full Legal Assistant (`/assistant`, opened from the centre
+"Ask" button for clients), replacing the placeholder:
+
+- **Chat** — persistent safety notice, welcome message and a multi-turn
+  conversation backed by `POST /legal-assistant/chat` on the FastAPI service
+  (last 12 turns sent, 3–4000 character messages). Replies show the follow-up
+  question and suggested next steps, with a "Retry response" bar for timeouts
+  or failures; retrying never duplicates the user's message. Provider timeout
+  guidance (`504` detail) is preserved.
+- **Inline lawyer matching** — when the reply policy says matching is
+  available, an assistant message carries a "Find matching lawyers" button.
+  Matching runs in-place via `POST /recommend` without adding to Search
+  History, supports clarification questions (`Clarification: <answer>` appended
+  to the original query), shows a loading row, inline error with retry, and
+  matched advocate cards that open `/assistant/lawyers/:lawyerId` (the existing
+  advocate profile screen) over the chat back stack.
+- **Saved chats** — every conversation is stored per account through
+  `GET/POST/PUT/DELETE /api/ai-chats` (the legacy `saved_ai_chat` contract,
+  including the persisted inline `matchingResult` shape so legacy and Flutter
+  chats are interchangeable). User messages are saved before the AI call, so a
+  timeout leaves a resumable conversation. The last active chat id is
+  remembered per account in SharedPreferences and restored when the assistant
+  opens; "New chat" clears it.
+- **Chat history** (`/assistant/history`, AppBar icon) — lists saved chats
+  with title, message count and date. Tapping one opens it in the chat; the
+  delete action removes it and clears the active chat if needed; "New chat"
+  starts a fresh conversation.
 
 ## Performance tips
 
