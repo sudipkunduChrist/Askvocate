@@ -32,6 +32,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # connectivity_plus 7.3.2 references NWPath.isUltraConstrained (iOS 26
+      # SDK). The runner's default Xcode 16.4 SDK does not contain that symbol,
+      # so build with the installed Xcode 26.3 toolchain.
+      - name: Select Xcode 26.3
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+
       - name: Set up Flutter 3.50.3
         uses: subosito/flutter-action@v2
         with:
