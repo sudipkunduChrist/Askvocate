@@ -27,9 +27,11 @@ class AssistantScreen extends ConsumerStatefulWidget {
   ConsumerState<AssistantScreen> createState() => _AssistantScreenState();
 }
 
-class _AssistantScreenState extends ConsumerState<AssistantScreen> {
+class _AssistantScreenState extends ConsumerState<AssistantScreen>
+    with WidgetsBindingObserver {
   late final AssistantController _controller;
   final _messageController = TextEditingController();
+  final _composerFocusNode = FocusNode();
   final _scrollController = ScrollController();
   final List<GlobalKey> _messageKeys = [];
   List<AssistantMessage> _lastMessages = const [];
@@ -38,6 +40,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _composerFocusNode.addListener(_onComposerFocusChanged);
     final userId =
         ref.read(authControllerProvider).session?.userId.trim() ?? '';
     _controller = AssistantController(
@@ -58,12 +62,62 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _composerFocusNode.removeListener(_onComposerFocusChanged);
     _controller
       ..removeListener(_onControllerChanged)
       ..dispose();
     _messageController.dispose();
+    _composerFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  bool _isEditingText() {
+    if (_composerFocusNode.hasFocus) return true;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null || !primary.hasFocus) return false;
+    return primary.context?.findAncestorWidgetOfExactType<EditableText>() !=
+        null;
+  }
+
+  /// Hides the keyboard if a text input (composer or clarification field) is
+  /// active. Returns true when the back action was consumed by dismissing it.
+  bool _dismissKeyboardIfActive() {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (!keyboardVisible && !_isEditingText()) return false;
+    FocusManager.instance.primaryFocus?.unfocus();
+    return true;
+  }
+
+  void _onComposerFocusChanged() {
+    if (!mounted) return;
+    if (_composerFocusNode.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToBottom();
+      });
+    }
+    // Rebuild so PopScope.canPop reflects the keyboard/focus state.
+    setState(() {});
+  }
+
+  void _onComposerTap() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollToBottom();
+    });
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted) return;
+    // Keep the newest messages above the keyboard while it animates open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isEditingText()) return;
+      if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+        _scrollToBottom(animate: false);
+      }
+    });
   }
 
   void _syncMessageKeys(int count) {
@@ -112,18 +166,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     });
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool animate = true}) {
     if (!mounted || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!position.hasContentDimensions) return;
-    _scrollController.animateTo(
-      position.maxScrollExtent,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
-    );
+    if (animate) {
+      _scrollController.animateTo(
+        position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    } else {
+      _scrollController.jumpTo(position.maxScrollExtent);
+    }
   }
 
   void _goBack() {
+    if (_dismissKeyboardIfActive()) return;
     if (context.canPop()) {
       context.pop();
     } else {
@@ -194,54 +253,63 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   Widget build(BuildContext context) {
     final state = _controller.state;
     _syncMessageKeys(state.messages.length);
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 64,
-        leading: IconButton(
-          tooltip: 'Back',
-          onPressed: _goBack,
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Legal Assistant'),
-            const SizedBox(height: 1),
-            Text(
-              'Preliminary legal information',
-              style: context.text.bodySmall?.copyWith(
-                color: context.colors.onSurfaceVariant,
-                fontWeight: FontWeight.w400,
+    final editing = _isEditingText();
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return PopScope(
+      canPop: !editing && !keyboardVisible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _dismissKeyboardIfActive();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 64,
+          leading: IconButton(
+            tooltip: 'Back',
+            onPressed: _goBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          title: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Legal Assistant'),
+              const SizedBox(height: 1),
+              Text(
+                'Preliminary legal information',
+                style: context.text.bodySmall?.copyWith(
+                  color: context.colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w400,
+                ),
               ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Chat history',
+              onPressed: _openHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
+            IconButton(
+              tooltip: 'New chat',
+              onPressed: _startNewChat,
+              icon: const Icon(Icons.add_comment_outlined),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Chat history',
-            onPressed: _openHistory,
-            icon: const Icon(Icons.history_rounded),
-          ),
-          IconButton(
-            tooltip: 'New chat',
-            onPressed: _startNewChat,
-            icon: const Icon(Icons.add_comment_outlined),
-          ),
-        ],
-      ),
-      body: AppBackdrop(
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              const _NoticeBanner(),
-              Expanded(
-                child: state.openingChat
-                    ? const AppLoader(message: 'Opening chat…')
-                    : _buildChat(context, state),
-              ),
-            ],
+        body: AppBackdrop(
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                const _NoticeBanner(),
+                Expanded(
+                  child: state.openingChat
+                      ? const AppLoader(message: 'Opening chat…')
+                      : _buildChat(context, state),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -291,9 +359,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
           ),
         _Composer(
           controller: _messageController,
+          focusNode: _composerFocusNode,
           loading: state.loading,
           blockedByError: state.error != null,
           errorText: _inputError,
+          onTap: _onComposerTap,
           onChanged: (_) {
             if (_inputError != null) setState(() => _inputError = null);
           },
@@ -387,17 +457,21 @@ class _RetryBar extends StatelessWidget {
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
+    required this.focusNode,
     required this.loading,
     required this.blockedByError,
     required this.errorText,
+    required this.onTap,
     required this.onChanged,
     required this.onSend,
   });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final bool loading;
   final bool blockedByError;
   final String? errorText;
+  final VoidCallback onTap;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
 
@@ -432,12 +506,14 @@ class _Composer extends StatelessWidget {
               ),
               child: AppTextField(
                 controller: controller,
+                focusNode: focusNode,
                 hint: 'Describe what happened…',
                 maxLines: 4,
                 maxLength: AssistantController.maxMessageLength,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.send,
                 errorText: errorText,
+                onTap: onTap,
                 onChanged: onChanged,
                 onSubmitted: (_) => onSend(),
               ),

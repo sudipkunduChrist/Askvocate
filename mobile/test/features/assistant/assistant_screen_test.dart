@@ -215,10 +215,15 @@ AssistantMessage _assistantMessage(
 }
 
 class _Harness {
-  _Harness() {
+  _Harness({String initialLocation = '/assistant'}) {
     router = GoRouter(
-      initialLocation: '/assistant',
+      initialLocation: initialLocation,
       routes: [
+        GoRoute(
+          path: '/home',
+          builder: (_, _) =>
+              const Scaffold(body: Center(child: Text('Shell Home'))),
+        ),
         GoRoute(
           path: '/assistant',
           builder: (_, _) => const AssistantScreen(),
@@ -561,5 +566,108 @@ void main() {
       find.textContaining('Start a conversation with the Legal Assistant'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Back dismisses the keyboard before leaving the chat', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final h = _Harness();
+
+    await tester.pumpWidget(h.build());
+    await tester.pumpAndSettle();
+
+    final field = _textFieldWithHint('Describe what happened…');
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final focusNode = tester.widget<TextField>(field).focusNode!;
+    expect(focusNode.hasFocus, isTrue);
+
+    // First Back only drops the keyboard; the chat stays open.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Legal Assistant'), findsOneWidget);
+    expect(focusNode.hasFocus, isFalse);
+
+    // Second Back leaves the Legal Assistant.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shell Home'), findsOneWidget);
+  });
+
+  testWidgets('System back dismisses the keyboard before popping the route', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final h = _Harness(initialLocation: '/home');
+
+    await tester.pumpWidget(h.build());
+    await tester.pumpAndSettle();
+    h.router.push('/assistant');
+    await tester.pumpAndSettle();
+    expect(find.text('Legal Assistant'), findsOneWidget);
+
+    final field = _textFieldWithHint('Describe what happened…');
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final focusNode = tester.widget<TextField>(field).focusNode!;
+    expect(focusNode.hasFocus, isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Legal Assistant'), findsOneWidget);
+    expect(focusNode.hasFocus, isFalse);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Shell Home'), findsOneWidget);
+  });
+
+  testWidgets('Tapping the composer scrolls to the newest chat message', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    final h = _Harness();
+    final messages = <AssistantMessage>[assistantWelcomeMessage()];
+    for (var i = 0; i < 30; i++) {
+      messages.add(
+        AssistantMessage(
+          id: 'long-$i',
+          text: i == 29
+              ? 'Newest saved message'
+              : 'Saved message $i ${'Case detail line. ' * 8}',
+          timestamp: '9:15 PM',
+          isUser: i.isEven,
+        ),
+      );
+    }
+    h.saved.chats['long'] = messages;
+    h.saved.summaries.add(
+      AssistantChatSummary(
+        id: 'long',
+        title: 'Long chat',
+        updatedAtMillis: DateTime.utc(2026, 12, 20, 10).millisecondsSinceEpoch,
+        messageCount: messages.length,
+      ),
+    );
+    await h.active.write('c1', 'long');
+
+    await tester.pumpWidget(h.build());
+    await tester.pumpAndSettle();
+
+    final controller = tester
+        .widget<ListView>(find.byType(ListView))
+        .controller!;
+    expect(find.text('Newest saved message'), findsOneWidget);
+
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Newest saved message'), findsNothing);
+
+    await tester.tap(_textFieldWithHint('Describe what happened…'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Newest saved message'), findsOneWidget);
+    expect(controller.offset, closeTo(controller.position.maxScrollExtent, 1));
   });
 }

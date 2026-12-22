@@ -21,6 +21,7 @@ class AppTextField extends StatefulWidget {
     this.readOnly = false,
     this.prefixIcon,
     this.focusNode,
+    this.onTap,
     this.onChanged,
     this.onSubmitted,
   });
@@ -41,6 +42,7 @@ class AppTextField extends StatefulWidget {
   final bool readOnly;
   final IconData? prefixIcon;
   final FocusNode? focusNode;
+  final VoidCallback? onTap;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -58,6 +60,7 @@ class _AppTextFieldState extends State<AppTextField> {
     return TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
+      onTap: widget.onTap,
       enabled: widget.enabled,
       readOnly: widget.readOnly,
       obscureText: isPassword && _obscured,
