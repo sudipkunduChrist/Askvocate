@@ -153,6 +153,36 @@ Phase 5 adds the full Legal Assistant (`/assistant`, opened from the centre
   delete action removes it and clears the active chat if needed; "New chat"
   starts a fresh conversation.
 
+## iOS unsigned IPA (Sideloadly)
+
+The iOS platform files (`ios/`) are minimal Flutter 3.50.3 templates configured
+for bundle ID `com.askvocate.app`, iOS 15.0+ and iOS keychain sharing for
+`flutter_secure_storage`. No Firebase files are needed. Flutter 3.50.3 uses
+Swift Package Manager for iOS plugins, so there is no `Podfile`/CocoaPods step.
+
+`.github/workflows/ios-build.yml` builds `build/ios/iphoneos/Runner.app` on
+`macos-latest` with `flutter build ios --release --no-codesign`, wraps it in a
+`Payload/` folder as `unsigned-app.ipa`, and uploads the `unsigned-ios-ipa`
+artifact (14-day retention). It runs on pushes to `main`/`master` and on manual
+`workflow_dispatch`.
+
+Configure these GitHub repository **Secrets** (Settings → Secrets and variables
+→ Actions); never commit them:
+
+| Secret | Required | Purpose |
+| --- | --- | --- |
+| `API_BASE_URL` | Yes for device use | Spring backend URL passed via `--dart-define`; use an HTTPS tunnel or LAN URL (default `http://localhost:8080` will not work on iPhone) |
+| `AI_BASE_URL` | Yes for device use | FastAPI AI service URL passed via `--dart-define`; same note as above |
+| `GOOGLE_CLIENT_ID` | For Google Sign-In | Web OAuth client ID passed via `--dart-define` as `serverClientId` |
+| `IOS_GOOGLE_CLIENT_ID` | For Google Sign-In | iOS OAuth client ID (bundle ID `com.askvocate.app`), injected as `GIDClientID` in `Info.plist` |
+| `IOS_GOOGLE_REVERSED_CLIENT_ID` | For Google Sign-In | Reversed iOS client ID, injected as the callback URL scheme in `Info.plist` |
+
+Download the `unsigned-ios-ipa` artifact, unzip it to get `unsigned-app.ipa`,
+and sign/install it with Sideloadly using your free Apple ID. Free-account
+builds expire after 7 days. `Info.plist` includes `NSAllowsLocalNetworking` and
+`NSLocalNetworkUsageDescription` for same-Wi-Fi testing; HTTPS tunnels avoid
+transport-security and local-network caveats.
+
 ## Performance tips
 
 Debug builds (`flutter run`) are JIT-compiled with assertions enabled and can
