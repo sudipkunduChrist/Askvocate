@@ -17,7 +17,10 @@ concurrency:
 jobs:
   build-ios:
     name: Build unsigned iOS IPA
-    runs-on: macos-latest
+    # Intel macOS runner avoids the arm64 macOS capacity queue that caused
+    # "The job was not acquired by Runner of type hosted" failures on
+    # macos-latest.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:
