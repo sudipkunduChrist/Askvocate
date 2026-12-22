@@ -36,6 +36,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   final List<GlobalKey> _messageKeys = [];
   List<AssistantMessage> _lastMessages = const [];
   String? _inputError;
+  Offset? _keyboardDismissSwipeStart;
+
+  static const _keyboardDismissEdgeWidth = 28.0;
+  static const _keyboardDismissSwipeDistance = 30.0;
 
   @override
   void initState() {
@@ -79,6 +83,30 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     if (primary == null || !primary.hasFocus) return false;
     return primary.context?.findAncestorWidgetOfExactType<EditableText>() !=
         null;
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _keyboardDismissSwipeStart = null;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (!keyboardVisible && !_isEditingText()) return;
+    if (event.position.dx <= _keyboardDismissEdgeWidth) {
+      _keyboardDismissSwipeStart = event.position;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    final start = _keyboardDismissSwipeStart;
+    if (start == null) return;
+    final delta = event.position - start;
+    if (delta.dx >= _keyboardDismissSwipeDistance &&
+        delta.dx > delta.dy.abs() * 1.2) {
+      _keyboardDismissSwipeStart = null;
+      _dismissKeyboardIfActive();
+    }
+  }
+
+  void _onPointerEnd(PointerEvent event) {
+    _keyboardDismissSwipeStart = null;
   }
 
   /// Hides the keyboard if a text input (composer or clarification field) is
@@ -255,60 +283,70 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     _syncMessageKeys(state.messages.length);
     final editing = _isEditingText();
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return PopScope(
-      canPop: !editing && !keyboardVisible,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _dismissKeyboardIfActive();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 64,
-          leading: IconButton(
-            tooltip: 'Back',
-            onPressed: _goBack,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-          title: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Legal Assistant'),
-              const SizedBox(height: 1),
-              Text(
-                'Preliminary legal information',
-                style: context.text.bodySmall?.copyWith(
-                  color: context.colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w400,
+    // While editing, PopScope disables the native iOS swipe-back gesture so
+    // the route cannot pop under the keyboard. This Listener recognizes a
+    // left-edge swipe in that state and dismisses the keyboard instead.
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerEnd,
+      onPointerCancel: _onPointerEnd,
+      child: PopScope(
+        canPop: !editing && !keyboardVisible,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _dismissKeyboardIfActive();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 64,
+            leading: IconButton(
+              tooltip: 'Back',
+              onPressed: _goBack,
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            title: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Legal Assistant'),
+                const SizedBox(height: 1),
+                Text(
+                  'Preliminary legal information',
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w400,
+                  ),
                 ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Chat history',
+                onPressed: _openHistory,
+                icon: const Icon(Icons.history_rounded),
+              ),
+              IconButton(
+                tooltip: 'New chat',
+                onPressed: _startNewChat,
+                icon: const Icon(Icons.add_comment_outlined),
               ),
             ],
           ),
-          actions: [
-            IconButton(
-              tooltip: 'Chat history',
-              onPressed: _openHistory,
-              icon: const Icon(Icons.history_rounded),
-            ),
-            IconButton(
-              tooltip: 'New chat',
-              onPressed: _startNewChat,
-              icon: const Icon(Icons.add_comment_outlined),
-            ),
-          ],
-        ),
-        body: AppBackdrop(
-          child: SafeArea(
-            top: false,
-            child: Column(
-              children: [
-                const _NoticeBanner(),
-                Expanded(
-                  child: state.openingChat
-                      ? const AppLoader(message: 'Opening chat…')
-                      : _buildChat(context, state),
-                ),
-              ],
+          body: AppBackdrop(
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  const _NoticeBanner(),
+                  Expanded(
+                    child: state.openingChat
+                        ? const AppLoader(message: 'Opening chat…')
+                        : _buildChat(context, state),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

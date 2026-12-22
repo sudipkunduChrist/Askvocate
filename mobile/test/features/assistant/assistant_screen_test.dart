@@ -670,4 +670,31 @@ void main() {
     expect(find.text('Newest saved message'), findsOneWidget);
     expect(controller.offset, closeTo(controller.position.maxScrollExtent, 1));
   });
+
+  testWidgets(
+    'Left-edge swipe dismisses the keyboard instead of leaving chat',
+    (tester) async {
+      _useTallViewport(tester);
+      final h = _Harness(initialLocation: '/home');
+
+      await tester.pumpWidget(h.build());
+      await tester.pumpAndSettle();
+      h.router.push('/assistant');
+      await tester.pumpAndSettle();
+
+      final field = _textFieldWithHint('Describe what happened…');
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      final focusNode = tester.widget<TextField>(field).focusNode!;
+      expect(focusNode.hasFocus, isTrue);
+
+      final swipe = await tester.startGesture(const Offset(10, 1200));
+      await swipe.moveBy(const Offset(80, 0));
+      await swipe.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Legal Assistant'), findsOneWidget);
+      expect(focusNode.hasFocus, isFalse);
+    },
+  );
 }
