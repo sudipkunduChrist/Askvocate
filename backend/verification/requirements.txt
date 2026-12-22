@@ -1,0 +1,8 @@
+# Python 3.15 has wheels for numpy 2.3+, Pillow 13 and the abi3 wheels below;
+# the older upper bounds forced a source build (which fails without a compiler).
+numpy>=2.0.0,<3.0.0
+opencv-python-headless==4.12.0.88
+Pillow>=11.0.0,<14
+cryptography>=44.0.0,<47
+zxing-cpp==3.1.1
+pytesseract>=0.3.13,<1

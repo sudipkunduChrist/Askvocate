@@ -1,0 +1,126 @@
+name: Build unsigned iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build unsigned iOS IPA
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Show tool versions
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      # Google Sign-In on iOS reads GIDClientID and the reversed client ID URL
+      # scheme from Info.plist. Keep the real OAuth IDs in GitHub Secrets so
+      # they are never committed to this public repository.
+      - name: Configure Google Sign-In for iOS
+        env:
+          IOS_GOOGLE_CLIENT_ID: ${{ secrets.IOS_GOOGLE_CLIENT_ID }}
+          IOS_GOOGLE_REVERSED_CLIENT_ID: ${{ secrets.IOS_GOOGLE_REVERSED_CLIENT_ID }}
+        run: |
+          PLIST="ios/Runner/Info.plist"
+
+          if [ -n "$IOS_GOOGLE_CLIENT_ID" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :GIDClientID" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :GIDClientID string $IOS_GOOGLE_CLIENT_ID" "$PLIST"
+          else
+            echo "::warning::IOS_GOOGLE_CLIENT_ID secret is not set; Google Sign-In will not work in this iOS build."
+          fi
+
+          if [ -n "$IOS_GOOGLE_REVERSED_CLIENT_ID" ]; then
+            /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleTypeRole string Editor" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $IOS_GOOGLE_REVERSED_CLIENT_ID" "$PLIST"
+          else
+            echo "::warning::IOS_GOOGLE_REVERSED_CLIENT_ID secret is not set; Google Sign-In callback handling will not work in this iOS build."
+          fi
+
+      - name: Build unsigned iOS release
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+        run: |
+          DART_DEFINES=()
+
+          if [ -n "$API_BASE_URL" ]; then
+            DART_DEFINES+=("--dart-define=API_BASE_URL=$API_BASE_URL")
+          else
+            echo "::warning::API_BASE_URL secret is not set; defaulting to http://localhost:8080, which will not work on an iPhone."
+          fi
+
+          if [ -n "$AI_BASE_URL" ]; then
+            DART_DEFINES+=("--dart-define=AI_BASE_URL=$AI_BASE_URL")
+          else
+            echo "::warning::AI_BASE_URL secret is not set; defaulting to http://localhost:8000, which will not work on an iPhone."
+          fi
+
+          if [ -n "$GOOGLE_CLIENT_ID" ]; then
+            DART_DEFINES+=("--dart-define=GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
+          fi
+
+          flutter build ios --release --no-codesign "${DART_DEFINES[@]}"
+
+      - name: Verify unsigned build output
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+          ls -ld build/ios/iphoneos/Runner.app
+          if [ -f build/ios/iphoneos/Runner.app/embedded.mobileprovision ]; then
+            echo "Unexpectedly found provisioning profile in unsigned build"
+            exit 1
+          fi
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf Payload unsigned-app.ipa
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry unsigned-app.ipa Payload
+          rm -rf Payload
+          ls -lh unsigned-app.ipa
+          unzip -l unsigned-app.ipa | head -20
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ios-ipa
+          path: mobile/unsigned-app.ipa
+          if-no-files-found: error
+          retention-days: 14
